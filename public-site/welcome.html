@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/site.css">
   <script>document.documentElement.classList.add('js')</script>
@@ -67,7 +68,9 @@
         <div class="frame rise" style="--i:13">
           <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>nuj · Dashboard</span></div>
           <picture>
-            <img src="/dashboard-dark.png" width="2880" height="2000" alt="The nuj dashboard: counts by stage, a flow chart of where 38 applications went, a list of assessments due soon, and a table of every application">
+            <source type="image/avif" srcset="/dashboard-dark-1440.avif 1440w, /dashboard-dark-2880.avif 2880w" sizes="(min-width: 70rem) 66rem, 100vw">
+            <source type="image/webp" srcset="/dashboard-dark-1440.webp 1440w, /dashboard-dark-2880.webp 2880w" sizes="(min-width: 70rem) 66rem, 100vw">
+            <img src="/dashboard-dark.png" width="2880" height="2000" fetchpriority="high" decoding="async" alt="The nuj dashboard: counts by stage, a flow chart of where 38 applications went, a list of assessments due soon, and a table of every application">
           </picture>
         </div>
       </div>

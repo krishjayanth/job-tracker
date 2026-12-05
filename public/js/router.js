@@ -4,8 +4,26 @@
 // functions that run later.
 
 let view = 'dashboard';
+let shownId = null; // the address last shown, so the first page and same-page clicks don't animate
+let pageTransition = null;
+
+// Moving to another page: the sidebar and top bar hold still while the new page settles in
+// (a View Transition, see .vt-page in styles.css). Instant where unsupported or with reduced motion.
 function route() {
   const id = location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const animate = shownId !== null && shownId !== id && document.startViewTransition
+    && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  shownId = id;
+  if (!animate) return showPage(id);
+  const root = document.documentElement;
+  root.classList.add('vt-page');
+  const t = pageTransition = document.startViewTransition(() => showPage(id));
+  t.ready.catch(() => {}); // skipped because a quicker click started another: nothing went wrong
+  // Only the latest transition tidies up, or an interrupted one would pull the class from under it.
+  t.finished.finally(() => { if (pageTransition === t) root.classList.remove('vt-page'); });
+}
+
+function showPage(id) {
   const soon = SOON[id];
   const page = ['reports', 'developer', 'settings', 'calendar', 'resume'].includes(id) ? id : null; // pages of their own
   const prev = view;

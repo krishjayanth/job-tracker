@@ -23,6 +23,15 @@
         "value": "geist",
         "createdAt": "2026-10-25T20:13:21.786Z",
         "reason": "Project's established type: the task brief states the dashboard's type is Geist, set in body font before this session; not a new choice"
+      },
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "public-site/welcome.html"
+        ],
+        "createdAt": "2026-12-05T18:45:41.005Z",
+        "reason": "Agent decided: welcome.html has no background-clip itself; the hit is site.css's demo 'classify' shimmer (already an accepted exception for site.css), pulled in when the page is scanned"
       }
     ]
   }
