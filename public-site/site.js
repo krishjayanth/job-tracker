@@ -7,14 +7,15 @@ const updateNav = () => nav.classList.toggle('scrolled', scrollY > 4);
 addEventListener('scroll', updateNav, { passive: true });
 updateNav();
 
-// Reveal sections as they scroll into view (once each).
+// Reveal sections as they come into view (once each). The margin starts them a little below the
+// screen's edge, so they are already settling by the time they're seen.
 const revealer = new IntersectionObserver(entries => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
     e.target.classList.add('in');
     revealer.unobserve(e.target);
   }
-}, { rootMargin: '0px 0px -12% 0px', threshold: .12 });
+}, { rootMargin: '0px 0px 15% 0px', threshold: 0 });
 document.querySelectorAll('[data-reveal]').forEach(el => revealer.observe(el));
 
 // The product shot starts tipped back and flattens as the page scrolls, tied 1:1 to scroll.

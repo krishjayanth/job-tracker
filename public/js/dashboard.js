@@ -722,7 +722,18 @@ function renderActions() {
       </div></li>`;
     }).join('')
     : `<li class="action-empty"><strong>You're all caught up.</strong>Deadlines, interviews coming up, new offers and any email nuj wasn't sure how to file show up here. Add a deadline or an interview time to an application to track it here.</li>`;
+  edgeFade($('#action-list'));
 }
+
+// A list that scrolls inside its panel fades out at an edge with more past it, so an item cut
+// off there reads as "keep scrolling" rather than as a layout mistake.
+function edgeFade(list) {
+  const more = 2; // px of slack, so a fractional scroll position doesn't leave a faint fade
+  list.classList.toggle('more-above', list.scrollTop > more);
+  list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - more);
+}
+$('#action-list').addEventListener('scroll', e => edgeFade(e.currentTarget), { passive: true });
+new ResizeObserver(() => edgeFade($('#action-list'))).observe($('#action-list'));
 
 // A short note at the bottom of the screen, with Undo for things you can take back.
 // `ms`: how long Undo stays, for something that's a bigger loss to undo by mistake.

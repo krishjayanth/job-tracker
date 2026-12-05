@@ -356,6 +356,17 @@ input, textarea { caret-color: var(--accent); }
 .count-badge { font-size: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .count-badge:empty { display: none; }
 .action-list { list-style: none; margin: 0 -8px; padding: 0; display: grid; align-content: start; gap: 2px; max-height: 380px; overflow-y: auto; }
+/* Fades in at whichever edge has more to scroll to (edgeFade in dashboard.js). The lengths are
+   registered so the fade eases in and out instead of snapping. */
+@property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.action-list {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  transition: --fade-top .2s ease, --fade-bottom .2s ease;
+}
+.action-list.more-above { --fade-top: 28px; }
+.action-list.more-below { --fade-bottom: 56px; }
 .action-item {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start;
   padding: 11px 8px; border-radius: var(--radius-sm); cursor: pointer;
@@ -803,6 +814,14 @@ table.apps { width: 100%; border-collapse: collapse; }
 /* Pinned chrome swaps in place: no cross-fade flicker on it. */
 ::view-transition-old(topbar), ::view-transition-old(apps-sticky), ::view-transition-old(apps-columns) { display: none; }
 ::view-transition-new(topbar), ::view-transition-new(apps-sticky), ::view-transition-new(apps-columns) { animation: none; }
+/* Moving to another page (router.js): only the page itself takes part, so rows and pinned
+   headers don't each fly about. The old page simply goes; the new one rises in under the top bar. */
+.vt-page .page:not([hidden]) { view-transition-name: page; }
+.vt-page .apps tbody tr, .vt-page .apps-sticky, .vt-page .apps thead, .vt-page .tab-indicator { view-transition-name: none !important; }
+::view-transition-group(page) { animation: none; }
+::view-transition-old(page) { display: none; }
+::view-transition-new(page) { animation: page-in .26s var(--ease) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ------------------------------------------------------------------ settings */
 .settings-page { max-width: 820px; }
@@ -1920,7 +1939,9 @@ p.nudge { margin: 0 0 14px; }
 /* ------------------------------------------------------------------ merge */
 /* Choosing which application to keep: each one a card with a radio, the kept one marked.
    Structure after 21st.dev's Origin UI dialog and Data Table Row Selection toolbar. */
-.drawer-foot .foot-left { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* Everyday actions sit together on the left; Delete stands apart on the right, so it's never
+   the first thing the eye or a hurried click lands on. */
+.drawer-foot .foot-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .merge-options { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
 .merge-option {
   position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;

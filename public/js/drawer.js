@@ -337,10 +337,10 @@ function openDrawer(app) {
     </div>
     <div class="drawer-foot">
       <div class="foot-left">
-        <button class="btn btn-quiet btn-danger" id="delete-btn" type="button">${icon('trash')}Delete application</button>
         ${state.applications.length > 1 ? `<button class="btn btn-quiet" id="merge-btn" type="button" title="Same job split in two? Merge it with another application">${icon('merge')}Merge with…</button>` : ''}
+        <button class="meta-link" type="button" data-report="${a.id}">${icon('flag')}Report a problem</button>
       </div>
-      <button class="meta-link" type="button" data-report="${a.id}">${icon('flag')}Report a problem</button>
+      <button class="btn btn-quiet btn-danger" id="delete-btn" type="button" title="Delete application" aria-label="Delete application">${icon('trash')}Delete</button>
     </div>`;
 
   // Each field saves when you leave it; notes also save as you pause typing.

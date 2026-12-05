@@ -142,7 +142,7 @@ img { display: block; max-width: 100%; height: auto; }
 .frame { box-shadow: 0 0 0 1px var(--border-2), 0 40px 80px -40px rgba(0, 0, 0, .9), 0 -1px 0 rgba(255, 255, 255, .08); }
 
 /* ------------------------------------------------------------ marquee */
-.platforms { padding: clamp(6rem, 13vw, 9rem) 0 0; text-align: center; }
+.platforms { padding: clamp(4.5rem, 9vw, 6.5rem) 0 0; text-align: center; }
 .platforms p { margin: 0 0 1.5rem; color: var(--muted); font-size: .875rem; }
 .marquee {
   display: flex; overflow: hidden;
@@ -155,7 +155,7 @@ img { display: block; max-width: 100%; height: auto; }
 @keyframes marquee { to { transform: translateX(-100%); } }
 
 /* ----------------------------------------------------------- sections */
-section { padding: clamp(6rem, 13vw, 10rem) 0 0; }
+section { padding: clamp(4.5rem, 9vw, 7rem) 0 0; }
 /* Section heads read like an editorial spread: the claim on the left, the detail answering it on the right. */
 .section-head {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.25rem 4rem; align-items: end;
@@ -443,21 +443,25 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
 
 /* --------------------------------------------------------------- reveal */
 /* Content settles in as it scrolls into view: a short lift, no theatre, so the demo stays the one
-   moment that moves. Without JS everything is simply shown. */
-.js [data-reveal] { opacity: 0; transform: translateY(12px); }
+   moment that moves. It starts just before a section reaches the screen and is over quickly, so
+   scrolling never shows an empty band waiting to fade in. Without JS everything is simply shown. */
+.js [data-reveal] { opacity: 0; transform: translateY(8px); }
 .js [data-reveal].in {
   opacity: 1; transform: none;
-  transition: opacity 600ms var(--ease), transform 700ms var(--ease);
-  transition-delay: calc(var(--d, 0) * 70ms);
+  transition: opacity 350ms var(--ease), transform 450ms var(--ease);
+  transition-delay: calc(var(--d, 0) * 40ms);
 }
-/* Hero words rise in one after another on load, quickly enough that nobody waits to read. */
-.js .rise { animation: rise 800ms var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
-@keyframes rise { from { opacity: 0; transform: translateY(.3em); filter: blur(4px); } }
-.js .frame.rise { animation-name: rise-frame; animation-duration: 1400ms; }
+/* Hero words rise in one after another on load, quickly enough that nobody waits to read. Opacity
+   and movement only: blurring large type every frame stutters on slower laptops. */
+.js .rise { animation: rise 700ms var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(.3em); } }
+/* The product shot is the biggest thing on the first screen: it follows the words closely
+   rather than waiting for all of them. */
+.js .frame.rise { animation-name: rise-frame; animation-duration: 900ms; animation-delay: 200ms; }
 @keyframes rise-frame { from { opacity: 0; translate: 0 40px; } }
 
 /* --------------------------------------------------------------- footer */
-footer { margin-top: clamp(8rem, 18vw, 14rem); border-top: 1px solid var(--border); padding: 2rem 0 2.5rem; color: var(--muted); font-size: .875rem; }
+footer { margin-top: clamp(6rem, 12vw, 9rem); border-top: 1px solid var(--border); padding: 2rem 0 2.5rem; color: var(--muted); font-size: .875rem; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; }
 footer nav { display: flex; gap: 1.25rem; margin-left: auto; }
 footer a { color: var(--muted); text-decoration: none; transition: color 150ms ease; }
