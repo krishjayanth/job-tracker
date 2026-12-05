@@ -13,6 +13,8 @@ services:
         value: "22"
       - key: ALLOWED_EMAIL       # Google accounts allowed to sign in, comma-separated, owner first
         sync: false
+      - key: SIGNUP              # open: anyone with a Google account can sign up; remove for invite-only
+        value: open
       - key: SESSION_SECRET
         generateValue: true
       - key: CRON_SECRET

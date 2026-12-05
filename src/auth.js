@@ -1,11 +1,14 @@
-// "Sign in with Google", limited to the email(s) in ALLOWED_EMAIL; each of them gets
-// their own tracker. The session is a signed cookie (HMAC with SESSION_SECRET), so
+// "Sign in with Google", limited to the email(s) in ALLOWED_EMAIL, or open to any Google
+// account with SIGNUP=open; each person gets their own tracker. The session is a signed cookie (HMAC with SESSION_SECRET), so
 // there's nothing extra to store.
 import crypto from 'node:crypto';
 
 const COOKIE = 'nuj_session';
 const MAX_AGE_DAYS = 30;
 const ALLOWED = (process.env.ALLOWED_EMAIL || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+// SIGNUP=open: anyone with a verified Google email can sign up, no invite needed.
+// ALLOWED_EMAIL is still required, since its first address is the owner.
+export const openSignup = /^(open|on|true|1)$/i.test((process.env.SIGNUP || '').trim());
 const SECRET = process.env.SESSION_SECRET || '';
 const SECURE = Boolean(process.env.RENDER) || (process.env.PUBLIC_URL || '').startsWith('https://');
 
@@ -22,7 +25,16 @@ export function checkAuthConfig() {
   }
 }
 
-export const isAllowed = email => ALLOWED.includes(String(email).toLowerCase());
+// Whether this Google account may sign in: anyone when sign-up is open, else the list.
+export const canSignIn = (email, { allowed = ALLOWED, open = openSignup } = {}) =>
+  Boolean(email) && (open || allowed.includes(String(email).toLowerCase()));
+export const isAllowed = email => canSignIn(email);
+
+// The landing and sign-in pages are plain files with both wordings in them ("Sign up" and
+// "Request an invite"); this marks the page so its CSS shows the one that applies, before
+// anything is drawn.
+export const markSignup = (html, open = openSignup) =>
+  open ? html.replace(/<html\b/, '<html data-signup="open"') : html;
 // The first allowed email is the owner: the person who used nuj before it had accounts.
 export const ownerEmail = () => ALLOWED[0] ?? null;
 

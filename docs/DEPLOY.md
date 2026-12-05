@@ -68,11 +68,18 @@ for the owner (the first `ALLOWED_EMAIL`), and only until they add a key of thei
 ## 5. Sign in
 Open https://nuj.onrender.com and click **Sign in with Google**. The first time, Google also asks for read-only Gmail access.
 
-## 6. Inviting friends
-Everyone in `ALLOWED_EMAIL` gets their own tracker, Gmail connection and Groq key; nobody can see anyone else's.
-To invite someone, add their Gmail address to `ALLOWED_EMAIL` on Render (comma-separated; keep yours first) and
-send them the link. Removing someone stops them signing in and stops their syncing; their data stays until they
-delete their account in Settings.
+## 6. Letting others in
+Everyone who signs in gets their own tracker, Gmail connection and Groq key; nobody can see anyone else's.
+There are two ways to let people in:
+
+- **Open sign-up** (`SIGNUP=open`, the Blueprint's default): anyone with a Google account can sign up from the
+  landing page with **Sign up with Google**; there's no form to fill in. `ALLOWED_EMAIL` then only needs your own
+  address, since its first address is the owner. Deleting someone's account from the Developer page removes their
+  data, but they can sign up again.
+- **Invite-only** (leave `SIGNUP` unset): the landing page shows a "Request an invite" form, and requests show on
+  the Reports page. To invite someone, add their Gmail address to `ALLOWED_EMAIL` on Render (comma-separated; keep
+  yours first) and send them the link. Removing someone stops them signing in and stops their syncing; their data
+  stays until they delete their account in Settings.
 
 Google limits apps that read Gmail and haven't been through its verification:
 - In **Testing**, only the test users you list (up to 100) can sign in, and Gmail access expires every 7 days.
@@ -166,6 +173,7 @@ sign-in, so only run it that way on your own machine. (The server only listens o
 |---|---|---|
 | `PUBLIC_URL` | Render's address, or `http://localhost:5178` | Site address for Google redirects. Only needed for a custom domain |
 | `ALLOWED_EMAIL` | — | Google accounts allowed to sign in, comma-separated; the first is the owner. **Required when hosted** |
+| `SIGNUP` | — | `open`: anyone with a Google account can sign up, no invite needed (see step 6). Unset: invite-only |
 | `SESSION_SECRET` | — | Random string, 32+ characters (required with `ALLOWED_EMAIL`). Also encrypts saved Groq keys and Gmail sign-ins |
 | `DATABASE_URL` | — | Postgres connection string. Unset means local files |
 | `DATABASE_CA` | — | The database's certificate (the PEM text, or a path to the file) when a public authority doesn't sign it, as on Supabase |

@@ -499,3 +499,10 @@ footer a:hover { color: var(--text); }
   :root { --muted: var(--text-2); --border: var(--text-2); --border-2: var(--text); }
   .nav { background: var(--bg); backdrop-filter: none; border-bottom-color: var(--border); }
 }
+
+/* Sign-up wording: the server marks the page when anyone can sign up (see markSignup in
+   src/auth.js); otherwise it's invite-only. */
+html[data-signup="open"] .invite-only, html:not([data-signup="open"]) .open-only { display: none !important; }
+/* With nothing to fill in, the sign-up card is one centred column. */
+.join-open .join-foot { justify-content: center; margin-top: 2rem; }
+.join-open .join-fine { margin: 1rem auto 0 !important; }

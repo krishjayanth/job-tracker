@@ -79,3 +79,27 @@ test("a sign-in finishes only in the browser that started it", () => {
   assert.equal(finish('gmail', cookie), null, 'the old fixed state is refused');
   assert.equal(finish(undefined, cookie), null);
 });
+
+test('invite-only: only the listed accounts can sign in; open sign-up lets any Google account in', () => {
+  const allowed = ['me@example.com'];
+  assert.equal(auth.canSignIn('Me@Example.com', { allowed, open: false }), true);
+  assert.equal(auth.canSignIn('someone@example.com', { allowed, open: false }), false);
+  assert.equal(auth.canSignIn('someone@example.com', { allowed, open: true }), true);
+  assert.equal(auth.canSignIn('', { allowed, open: true }), false);
+  // Without SIGNUP set (as here), it stays invite-only.
+  assert.equal(auth.openSignup, false);
+  assert.equal(auth.isAllowed('someone@example.com'), false);
+});
+
+test('the landing and sign-in pages are marked only when sign-up is open', async () => {
+  const fs = await import('node:fs');
+  const page = fs.readFileSync('public-site/welcome.html', 'utf8');
+  assert.match(auth.markSignup(page, true), /<html data-signup="open" lang="en">/);
+  assert.equal(auth.markSignup(page, false), page);
+  // Both pages carry both wordings, so either way there's a way in.
+  for (const file of ['public-site/welcome.html', 'public-login/login.html']) {
+    const html = fs.readFileSync(file, 'utf8');
+    assert.match(html, /class="[^"]*\bopen-only\b/, file);
+    assert.match(html, /class="[^"]*\binvite-only\b/, file);
+  }
+});

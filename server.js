@@ -29,7 +29,7 @@ import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
-import { authEnabled, checkAuthConfig, isAllowed, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
+import { authEnabled, checkAuthConfig, isAllowed, markSignup, openSignup, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
 
 const PORT = gmail.PORT;
 // On Render (or any host) listen on all interfaces; locally, only on this machine.
@@ -55,8 +55,12 @@ app.use((req, res, next) => { req.body ??= {}; next(); });
 // --- public routes (no sign-in needed) ---------------------------------------
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
+// A page that words sign-up for how it works here: open, or by invite (see markSignup).
+const signupPage = file => (req, res) => res.type('html').send(markSignup(fs.readFileSync(path.resolve(file), 'utf8')));
+
 // Landing page (/welcome), privacy policy (/privacy) and terms (/terms). Public so
 // visitors and Google's OAuth review can read them without signing in.
+app.get(['/welcome', '/welcome.html'], signupPage('public-site/welcome.html'));
 app.use(express.static('public-site', { extensions: ['html'], index: false }));
 
 // "Request an invite" on the landing page. Public, so: a hidden field bots fill in, a
@@ -73,9 +77,10 @@ app.post('/api/access-requests', async (req, res) => {
   res.json({ ok: true, repeat: Boolean(repeat), email: request.email });
 });
 
-app.get('/login', (req, res) => {
+const loginPage = signupPage('public-login/login.html');
+app.get('/login', (req, res, next) => {
   if (!authEnabled) return res.redirect('/');
-  res.sendFile(path.resolve('public-login/login.html'));
+  loginPage(req, res, next);
 });
 
 app.get('/logout', (req, res) => {
@@ -1452,7 +1457,7 @@ await initSecrets();
 app.listen(PORT, HOST, () => {
   console.log(`nuj running at ${gmail.PUBLIC_URL} (listening on ${HOST}:${PORT})`);
   if (DEMO) return console.log('Demo mode: sample data, kept in memory only. Nothing is read from Gmail or saved.');
-  console.log(`Storage: ${process.env.DATABASE_URL ? 'Postgres' : 'local files in data/'} · Groq: ${SERVER_KEY ? 'server key for the owner, others add their own' : 'each person adds their own key'} · sign-in: ${authEnabled ? 'Google' : 'off (local)'}`);
+  console.log(`Storage: ${process.env.DATABASE_URL ? 'Postgres' : 'local files in data/'} · Groq: ${SERVER_KEY ? 'server key for the owner, others add their own' : 'each person adds their own key'} · sign-in: ${authEnabled ? `Google, ${openSignup ? 'open to anyone' : 'invite only'}` : 'off (local)'}`);
   runSyncAll();
   setInterval(runSyncAll, SYNC_MINUTES * 60_000);
   setInterval(releaseIdle, 10 * 60_000).unref();
