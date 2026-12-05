@@ -64,6 +64,8 @@ insights without a Google account or an OpenAI key. Nothing is saved.
   open across an update asks to be reloaded rather than running old code.
 - **Acts on several at once.** Tick applications in the table (Shift-click for a range, Space on a focused
   row) to give them all one status, merge them into one, export just those, or delete them, with a single Undo.
+- **Sign up in one click.** With `SIGNUP=open`, "Sign up with Google" on the landing page is all it takes: no
+  form or invite. Leave it off and nuj stays invite-only, with a request form on the landing page.
 - **A Developer page for whoever runs it.** Every account's health (Gmail connected or expired, how emails are
   sorted, last seen, last sync) and a grouped log of errors from syncing, Groq, the server and people's browsers,
   with sync, re-scan and delete-account actions. Counts and dates only: nobody's applications or emails.
@@ -254,7 +256,8 @@ stateDiagram-v2
   holds the old wording or would print over the next line. ([`src/pdfedit.js`](src/pdfedit.js))
 - **Small security surface.** One Google sign-in both identifies the user and grants read-only Gmail access, with
   the ID token verified server-side. Sessions are stateless HMAC-signed cookies compared in constant time. When
-  hosted, the server refuses to start without an email allow-list and a strong secret.
+  hosted, the server refuses to start without an owner's email and a strong secret, and sign-up is closed
+  unless you open it.
   ([`src/auth.js`](src/auth.js))
 
 ## Tech stack
@@ -280,7 +283,7 @@ No frontend framework or build step: the browser loads plain scripts, and D3 and
 npm test
 ```
 
-There are 267 tests, written with the built-in `node:test` runner and no test dependencies. They cover:
+There are 269 tests, written with the built-in `node:test` runner and no test dependencies. They cover:
 
 - the rules classifier: stages, companies, roles, job IDs, and deadline parsing across dates, times and year rollover
 - status and Sankey-path logic
@@ -294,7 +297,7 @@ There are 267 tests, written with the built-in `node:test` runner and no test de
 - feedback questions: who sees them, answering once, "Not now", asking again, and the summary
 - deadline tracking
 - re-scan edit preservation
-- session cookies, including tampered, unauthorized and pre-accounts ones, and sign-in links
+- session cookies, including tampered, unauthorized and pre-accounts ones, sign-in links, and open or invite-only sign-up
 - storage keys that can't reach outside a person's own files
 - accounts: separate data per person, moving single-user data to the owner, encrypted Groq keys, account deletion
 - letting go of idle trackers (saved first, loaded again later), and Undo surviving a restart
