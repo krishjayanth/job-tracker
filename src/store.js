@@ -608,10 +608,56 @@ export class Store {
     return { app: sameCompany[0], guess: several, candidates: several ? sameCompany : undefined };
   }
 
+  // Several applications that are really one (two emails that each started their own,
+  // say): every email and timeline entry moves to `keepId`, and the others go. Details the
+  // kept one is missing (role, job ID, link, deadline...) come from the others, notes are
+  // joined, and the others' company names become aliases so later emails still find it.
+  // Every email is filed by hand to the result, so a re-scan builds the same one.
+  // Returns {app} or {error, status}.
+  mergeApplications(keepId, ids) {
+    const db = this.db;
+    const keep = db.applications.find(a => a.id === keepId);
+    if (!keep) return { error: 'Application not found', status: 404 };
+    const others = [...new Set(ids)].filter(id => id !== keepId)
+      .map(id => db.applications.find(a => a.id === id)).filter(Boolean);
+    if (!others.length) return { error: 'Choose at least two applications to merge', status: 400 };
+
+    const notes = [keep.notes];
+    for (const o of others) {
+      keep.events.push(...o.events);
+      for (const field of ['role', 'jobId', 'url', 'manualDeadline', 'interviewAt', 'resumeId']) {
+        if (!keep[field] && o[field]) keep[field] = o[field];
+      }
+      // A Check fit answer belongs with the job description it was about.
+      if (!keep.posting && o.posting) { keep.posting = o.posting; keep.fit = o.fit; }
+      notes.push(o.notes);
+      keep.aliases = [...new Set([...(keep.aliases || []), o.company, ...(o.aliases || [])])]
+        .filter(n => n && n !== keep.company);
+      if (o.source === 'gmail') keep.source = 'gmail';
+    }
+    keep.notes = [...new Set(notes.map(n => n?.trim()).filter(Boolean))].join('\n\n');
+    if (!keep.aliases.length) delete keep.aliases;
+    const gone = new Set(others);
+    db.applications = db.applications.filter(a => !gone.has(a));
+
+    // `separate`: these emails form their own application on a re-scan, rather than
+    // joining one by name and coming apart again.
+    const messageIds = keep.events.map(e => e.messageId).filter(Boolean);
+    for (const m of messageIds) {
+      db.assignments[m] = {
+        appId: keep.id, company: keep.company, role: keep.role, jobId: keep.jobId,
+        anchors: messageIds.filter(x => x !== m).slice(0, 20), separate: true,
+      };
+    }
+    this.noteCorrection('merged', others.length);
+    refresh(keep);
+    return { app: keep, merged: others.length };
+  }
+
   // Where you've said an email belongs. Kept by Gmail message id so a re-scan puts it
   // back: by application id, else by another email of that application, else by name.
-  // Emails you split off into a new application (`separate`) never go back by name: that
-  // would put them straight back on the application they were split from.
+  // Emails you split off into a new application or merged (`separate`) never go back by
+  // name: that would put them straight back where they were split from or merged out of.
   assignedApplication(messageId) {
     const to = this.db.assignments[messageId];
     if (!to) return null;

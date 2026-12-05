@@ -568,6 +568,25 @@ app.post('/api/applications/bulk', (req, res) => {
   res.json({ ok: true, count: apps.length, undo });
 });
 
+// Merge applications that are really one into `keep` (see Store#mergeApplications), with Undo.
+app.post('/api/applications/merge', (req, res) => {
+  const store = req.account.store;
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.filter(id => typeof id === 'string'))] : [];
+  const keep = req.body?.keep;
+  if (typeof keep !== 'string' || !ids.includes(keep)) return res.status(400).json({ error: 'Choose which application to keep' });
+  const found = ids.filter(id => store.applications.some(a => a.id === id));
+  if (found.length < 2) return res.status(400).json({ error: 'Choose at least two applications to merge' });
+  const undo = store.checkpoint(found);
+  const { app: a, merged, error, status } = store.mergeApplications(keep, found);
+  if (error) {
+    store.undoable.delete(undo);
+    store.keepUndo();
+    return res.status(status).json({ error });
+  }
+  changed(req.account);
+  res.json({ app: a, count: merged + 1, undo });
+});
+
 app.delete('/api/applications/:id', (req, res) => {
   const store = req.account.store;
   const undo = store.checkpoint([req.params.id]);

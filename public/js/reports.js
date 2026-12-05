@@ -136,7 +136,7 @@ $('#request-list').addEventListener('click', async e => {
 
 // Fixes people make to sorting. "Confirmed" means it was right, so it isn't a fix.
 const FIX_KINDS = { moved: 'moved to another application', notJob: 'marked not an application', statusChanged: 'status changed',
-  deleted: 'applications deleted', senderBlocked: 'senders ignored' };
+  deleted: 'applications deleted', senderBlocked: 'senders ignored', merged: 'applications merged into another' };
 function renderQuality({ accounts, withAi, emails, corrections: c }) {
   const fixes = Object.keys(FIX_KINDS).reduce((n, k) => n + (c[k] || 0), 0);
   const rate = emails ? Math.round((fixes / emails) * 1000) / 10 : 0;
