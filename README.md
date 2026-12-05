@@ -236,8 +236,7 @@ stateDiagram-v2
   ([`src/store.js`](src/store.js))
 - **Accounts without a user table.** Each person who signs in gets their own tracker document, Gmail connection
   and Groq key, keyed by Google's account ID. Every API call works on a per-user `Store` object, so one person's
-  request can't reach another's data. Groq keys are checked on save, and both they and Gmail sign-ins are stored
-  AES-256-GCM encrypted.
+  request can't reach another's data. Groq keys are checked on save and stored AES-256-GCM encrypted.
   ([`src/users.js`](src/users.js))
 - **Cheap persistence.** Each tracker is one JSON document in memory. Writes are debounced into a single
   Postgres `jsonb` upsert and flushed on shutdown, so syncing 500 emails is one write, not 500. The same interface
@@ -280,7 +279,7 @@ No frontend framework or build step: the browser loads plain scripts, and D3 and
 npm test
 ```
 
-There are 267 tests, written with the built-in `node:test` runner and no test dependencies. They cover:
+There are 263 tests, written with the built-in `node:test` runner and no test dependencies. They cover:
 
 - the rules classifier: stages, companies, roles, job IDs, and deadline parsing across dates, times and year rollover
 - status and Sankey-path logic
@@ -294,8 +293,7 @@ There are 267 tests, written with the built-in `node:test` runner and no test de
 - feedback questions: who sees them, answering once, "Not now", asking again, and the summary
 - deadline tracking
 - re-scan edit preservation
-- session cookies, including tampered, unauthorized and pre-accounts ones, and sign-in links
-- storage keys that can't reach outside a person's own files
+- session cookies, including tampered, unauthorized and pre-accounts ones
 - accounts: separate data per person, moving single-user data to the owner, encrypted Groq keys, account deletion
 - letting go of idle trackers (saved first, loaded again later), and Undo surviving a restart
 - the API routes, against the server in demo mode: what they accept and refuse, bulk actions, merging and Undo
@@ -340,7 +338,7 @@ also shows how often people fix sorting across all accounts.
 | [`src/store.js`](src/store.js) | Persistence, application matching, merging, Undo, re-scan snapshots |
 | [`src/auth.js`](src/auth.js) | Sign-in sessions and the login middleware |
 | [`src/users.js`](src/users.js) | Accounts: each person's tracker, mailbox and Groq key; account deletion |
-| [`src/secrets.js`](src/secrets.js) | Encryption for stored Groq keys and Gmail sign-ins |
+| [`src/secrets.js`](src/secrets.js) | Encryption for stored Groq keys |
 | [`src/export.js`](src/export.js) | Excel export |
 | [`src/calendar.js`](src/calendar.js) | The Calendar page's items and the private calendar feed |
 | [`src/zones.js`](src/zones.js) | Dates in each person's own time zone |
