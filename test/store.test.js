@@ -394,3 +394,48 @@ test('undo: a status set on several applications comes off, but an email that ar
   assert.equal(find(b.id).status, 'applied');
   assert.deepEqual(find(a.id).events.map(e => e.stage), ['applied', 'interview']);
 });
+
+test('mergeApplications: emails and missing details move to the kept one, and the rest go', () => {
+  const keep = gmailApp({ company: 'Contoso', events: [['2026-09-01', 'applied']] });
+  const dup = gmailApp({ company: 'Contoso Careers', role: 'Data Analyst', jobId: 'R-7', events: [['2026-09-05', 'oa']] });
+  keep.notes = 'Referred by Sam';
+  dup.notes = 'Assessment link in email';
+  const { app, merged } = s.mergeApplications(keep.id, [keep.id, dup.id]);
+  assert.equal(app, keep);
+  assert.equal(merged, 1);
+  assert.equal(s.applications.length, 1);
+  assert.equal(keep.events.length, 2);
+  assert.equal(keep.status, 'oa');
+  assert.equal(keep.role, 'Data Analyst');
+  assert.equal(keep.jobId, 'R-7');
+  assert.equal(keep.notes, 'Referred by Sam\n\nAssessment link in email');
+  assert.deepEqual(keep.aliases, ['Contoso Careers']);
+  // Later emails under the other name still find it.
+  assert.equal(s.findApplication({ company: 'Contoso Careers' }), keep);
+});
+
+test('mergeApplications: a re-scan builds the merged application again from its emails', () => {
+  const keep = gmailApp({ company: 'Fabrikam', role: 'Intern' });
+  const dup = gmailApp({ company: 'Fabrikam', role: 'Analyst', events: [['2026-09-04', 'interview']] });
+  s.mergeApplications(keep.id, [keep.id, dup.id]);
+  const [first, second] = keep.events.map(e => e.messageId);
+  // Rebuilt from nothing: whichever email comes first makes the application, the next joins it.
+  s.db.applications = [];
+  const rebuilt = s.assignedApplication(second);
+  rebuilt.events.push({ id: newId(), date: '2026-09-04T12:00:00.000Z', stage: 'interview', messageId: second });
+  assert.equal(s.assignedApplication(first), rebuilt);
+});
+
+test('mergeApplications: refuses an unknown application or nothing to merge, and Undo puts both back', () => {
+  const a = gmailApp({ company: 'Litware' });
+  const b = gmailApp({ company: 'Litware', events: [['2026-09-03', 'rejected']] });
+  assert.equal(s.mergeApplications('nope', [a.id, b.id]).status, 404);
+  assert.equal(s.mergeApplications(a.id, [a.id]).status, 400);
+  const token = s.checkpoint([a.id, b.id]);
+  s.mergeApplications(a.id, [a.id, b.id]);
+  assert.equal(s.applications.length, 1);
+  assert.ok(s.undo(token));
+  assert.equal(s.applications.length, 2);
+  assert.equal(s.applications.find(x => x.id === a.id).events.length, 1);
+  assert.equal(s.applications.find(x => x.id === b.id).status, 'rejected');
+});

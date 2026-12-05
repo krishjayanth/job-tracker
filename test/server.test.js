@@ -270,3 +270,21 @@ test("someone with no resume can start from Jake's own template", async () => {
   assert.match((await call('GET', `/api/resume/${body.version.id}`)).body.text, /^Jake Ryan/);
   await call('DELETE', `/api/resume/${body.version.id}`);
 });
+
+test('merging applications keeps one with all their emails, and one Undo splits them again', async () => {
+  const [a, b] = (await call('GET', '/api/state')).body.applications;
+  const total = a.events.length + b.events.length;
+  assert.equal((await call('POST', '/api/applications/merge', { ids: [a.id, b.id], keep: 'other' })).status, 400);
+  assert.equal((await call('POST', '/api/applications/merge', { ids: [a.id], keep: a.id })).status, 400);
+  const merge = await call('POST', '/api/applications/merge', { ids: [a.id, b.id], keep: b.id });
+  assert.equal(merge.status, 200);
+  assert.equal(merge.body.count, 2);
+  assert.equal(merge.body.app.id, b.id);
+  assert.equal(merge.body.app.events.length, total);
+  const after = (await call('GET', '/api/state')).body.applications;
+  assert.ok(!after.some(x => x.id === a.id));
+  assert.equal((await call('POST', `/api/undo/${merge.body.undo}`)).status, 200);
+  const back = (await call('GET', '/api/state')).body.applications;
+  assert.equal(back.find(x => x.id === a.id).events.length, a.events.length);
+  assert.equal(back.find(x => x.id === b.id).events.length, b.events.length);
+});

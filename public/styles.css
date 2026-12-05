@@ -1916,3 +1916,41 @@ p.nudge { margin: 0 0 14px; }
   font-size: 13px; color: var(--text); animation: note-in .22s var(--ease);
 }
 .update-bar > .icon { width: 15px; height: 15px; flex: none; color: var(--muted); }
+
+/* ------------------------------------------------------------------ merge */
+/* Choosing which application to keep: each one a card with a radio, the kept one marked.
+   Structure after 21st.dev's Origin UI dialog and Data Table Row Selection toolbar. */
+.drawer-foot .foot-left { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.merge-options { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.merge-option {
+  position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px; border-radius: 12px; cursor: pointer;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
+  transition: box-shadow .15s var(--ease), background-color .15s var(--ease);
+}
+.merge-option:hover { background: var(--surface-hover); }
+.merge-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.merge-option:has(input:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent), var(--focus); }
+.merge-option:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--border-strong), inset 3px 0 0 var(--accent); }
+.merge-option-main { min-width: 0; display: grid; gap: 4px; }
+.merge-option-main strong { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merge-role { display: block; color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merge-option-main small { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.merge-option-main .pill { font-size: 12px; }
+.merge-keep {
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  background: var(--accent); color: var(--accent-text);
+  opacity: 0; transform: scale(.9); transition: opacity .15s var(--ease), transform .2s var(--ease);
+}
+.merge-option:has(input:checked) .merge-keep { opacity: 1; transform: none; }
+.merge-result { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.merge-result:empty { display: none; }
+.merge-result strong { color: var(--text); font-weight: 600; }
+.merge-result .err { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) {
+  .merge-option, .merge-keep { transition: none; }
+}
+/* A long application name in the picker must not widen the sheet. */
+.merge-sheet .sheet-body { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }
+.merge-sheet select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.drawer-foot .meta-link { white-space: nowrap; }

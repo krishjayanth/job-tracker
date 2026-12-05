@@ -61,6 +61,7 @@
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
       <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+      <symbol id="i-merge" viewBox="0 0 24 24"><path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.17 2.87L4 22"/><path d="m20 22-5-5"/></symbol>
       <symbol id="i-shield"viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
     </defs>
   </svg>
@@ -182,6 +183,7 @@
           <select id="bulk-status" aria-label="Set the status of the selected applications"></select>
           <svg class="icon chev"><use href="#i-chevron"/></svg>
         </label>
+        <button class="btn" id="bulk-merge" type="button" aria-label="Merge selected into one application"><svg class="icon"><use href="#i-merge"/></svg><span>Merge</span></button>
         <button class="btn" id="bulk-export" type="button" aria-label="Export selected"><svg class="icon"><use href="#i-download"/></svg><span>Export</span></button>
         <button class="btn btn-danger" id="bulk-delete" type="button" aria-label="Delete selected"><svg class="icon"><use href="#i-trash"/></svg><span>Delete</span></button>
         <button class="btn bulk-clear" id="bulk-clear" type="button" aria-label="Clear selection" title="Clear selection (Esc)"><svg class="icon"><use href="#i-x"/></svg></button>
@@ -710,6 +712,39 @@
         <div class="foot-actions">
           <button class="btn btn-quiet" type="button" data-close-dialog>Cancel</button>
           <button class="btn btn-primary" type="submit" id="confirm-go"></button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Merging applications that are really one (see openMerge in js/selection.js). -->
+  <dialog id="merge-dialog" class="sheet merge-sheet" aria-labelledby="merge-title">
+    <form method="dialog" id="merge-form">
+      <div class="sheet-head">
+        <span class="sheet-icon"><svg class="icon"><use href="#i-merge"/></svg></span>
+        <div class="sheet-title">
+          <h2 id="merge-title">Merge applications</h2>
+          <p id="merge-sub">Choose the one to keep. The others' emails, timeline and notes move into it.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-dialog aria-label="Close">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <div class="field" id="merge-pick-row" hidden>
+          <label for="merge-pick">Merge with</label>
+          <select id="merge-pick"></select>
+        </div>
+        <fieldset class="merge-options" id="merge-options">
+          <legend class="sr-only">Application to keep</legend>
+        </fieldset>
+        <p class="merge-result" id="merge-result" role="status"></p>
+      </div>
+      <div class="sheet-foot">
+        <span class="fine"><svg class="icon"><use href="#i-refresh"/></svg>You can undo this right after.</span>
+        <div class="foot-actions">
+          <button class="btn btn-quiet" type="button" data-close-dialog>Cancel</button>
+          <button class="btn btn-primary" type="submit" id="merge-go" disabled>Merge</button>
         </div>
       </div>
     </form>
