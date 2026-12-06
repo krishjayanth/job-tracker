@@ -31,7 +31,7 @@
   --withdrawn: #a3a3a3;
   --no_response: #6b6b6b;
   --in_progress: #e5e5e5;
-  --flow: rgba(255, 255, 255, .11);
+  --flow-alpha: .22;
   /* The resume preview's highlighter: a green wash with a solid line under it marks
      every line to change. The one colour here that isn't a stage. */
   --mark: rgba(34, 197, 94, .3);
@@ -89,7 +89,7 @@
   --rejected: #e11d48;
   --no_response: #8f8f8f;
   --in_progress: #262626;
-  --flow: rgba(0, 0, 0, .09);
+  --flow-alpha: .26;
   --mark: rgba(34, 197, 94, .3);
   --mark-soft: rgba(34, 197, 94, .14);
   --mark-line: rgba(21, 128, 61, .9);
@@ -309,12 +309,12 @@ input, textarea { caret-color: var(--accent); }
 /* ------------------------------------------------------------------ sankey */
 .sankey { position: relative; width: 100%; min-height: 200px; }
 .sankey svg { display: block; width: 100%; overflow: visible; }
-.sankey .link { fill: none; stroke: var(--flow); transition: stroke-opacity .18s var(--ease), opacity .18s var(--ease); }
+.sankey .link { fill: none; stroke-opacity: var(--flow-alpha); transition: stroke-opacity .18s var(--ease), opacity .18s var(--ease); }
 .sankey .node { cursor: pointer; }
 .sankey .node rect, .sankey .node text { transition: opacity .18s var(--ease); }
 /* Hovering a stage or flow: everything unrelated steps back */
 .sankey svg.focusing .link { opacity: .35; }
-.sankey svg.focusing .link.on { opacity: 1; stroke-opacity: .5; }
+.sankey svg.focusing .link.on { opacity: 1; stroke-opacity: .6; }
 .sankey svg.focusing .node:not(.on) rect { opacity: .35; }
 .sankey svg.focusing .node:not(.on) text { opacity: .45; }
 
@@ -368,7 +368,7 @@ input, textarea { caret-color: var(--accent); }
 .action-list.more-above { --fade-top: 28px; }
 .action-list.more-below { --fade-bottom: 56px; }
 .action-item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: start;
   padding: 11px 8px; border-radius: var(--radius-sm); cursor: pointer;
   border: none; background: none; width: 100%; text-align: left;
 }
@@ -495,10 +495,17 @@ kbd {
 .tab .n { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .tab[aria-selected="true"] { color: var(--text); }
 .tab[aria-selected="true"] .n { color: var(--text-2); }
+/* Each status tab carries its colour as a small dot, which ties it to its piece of the bar below. */
+.tab .dot { width: 7px; height: 7px; border-radius: 2px; background: var(--c); opacity: .55; transition: opacity .15s; }
+.tab:hover .dot, .tab[aria-selected="true"] .dot { opacity: 1; }
+.tab.zero .dot { opacity: .25; }
 
-.stage-bar { display: flex; height: 3px; gap: 2px; margin: 12px 0 4px; border-radius: 999px; overflow: hidden; }
+.stage-bar { display: flex; height: 4px; gap: 3px; margin: 14px 0 4px; border-radius: 999px; overflow: hidden; }
 .stage-bar span { background: var(--c); min-width: 3px; transition: flex-grow .4s var(--ease), opacity .15s; }
 .stage-bar.filtered span:not(.on) { opacity: .25; }
+/* Pointing at a tab picks out its share of the bar. */
+.stage-bar.peek span:not(.peek) { opacity: .25; }
+.stage-bar.peek span.peek { opacity: 1; }
 
 /* The section head, tabs and filters stick under the top bar while the table scrolls,
    on the same translucent material as the top bar; the column names stick below them. */
@@ -685,6 +692,22 @@ table.apps { width: 100%; border-collapse: collapse; }
   font-size: 11px; font-weight: 600; color: color-mix(in srgb, var(--interview) 70%, var(--text));
   background: color-mix(in srgb, var(--interview) 16%, transparent);
 }
+/* In the table the chip gets its own line under the name, so a long name can't cut it off. */
+.company .check-chip { margin: 4px 0 0; }
+
+/* A company's letter tile (monogram() in core.js). The hue comes from the name; the colour
+   stays soft so it reads as "which company", never as a status. */
+.co-tile {
+  --tile: oklch(70% .1 var(--h));
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px;
+  background: color-mix(in oklch, var(--tile) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tile) 22%, transparent);
+  color: color-mix(in oklch, var(--tile) 75%, var(--text));
+  font-size: 12.5px; font-weight: 650; line-height: 1; letter-spacing: 0; user-select: none;
+}
+[data-theme="light"] .co-tile { --tile: oklch(55% .12 var(--h)); }
+.co-tile-lg { width: 40px; height: 40px; border-radius: 11px; font-size: 16px; }
+.action-item .co-tile { margin-top: 1px; }
 
 /* ------------------------------------------------------------------ sidebar */
 /* A heavier, darker material than the page: structure, not content. */

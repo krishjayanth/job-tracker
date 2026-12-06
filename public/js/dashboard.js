@@ -520,7 +520,8 @@ function drawSankey(el, apps, { large }) {
   const link = svg.append('g').selectAll('path').data(graph.links).join('path')
     .attr('class', 'link')
     .attr('d', linkPath)
-    // Flows are a neutral wash (CSS); a flow shows its stages' colours when picked out.
+    // Each flow fades from its stage's colour into the next one's, kept faint (CSS) so the
+    // stages stay the loudest thing; a flow you point at comes up to full strength.
     .each((d, i) => {
       const id = `grad-${large ? 'l' : 's'}-${i}`;
       const g = defs.append('linearGradient').attr('id', id).attr('gradientUnits', 'userSpaceOnUse')
@@ -529,6 +530,7 @@ function drawSankey(el, apps, { large }) {
       g.append('stop').attr('offset', '100%').attr('stop-color', color(d.target.id));
       d.paint = `url(#${id})`;
     })
+    .attr('stroke', d => d.paint)
     .attr('stroke-width', strokeWidth);
 
   const total = apps.length;
@@ -733,6 +735,7 @@ function renderActions() {
       const tone = act.due && (act.due.level === 'urgent' || act.due.level === 'overdue') ? 'urgent' : '';
       return `
       <li class="action-row ${tone}" data-row="${a.id}"><div class="action-item" data-open="${a.id}" role="button" tabindex="0">
+        ${monogram(a.company)}
         <span class="what">
           <span class="co">${esc(a.company)}</span>
           <span class="why" style="display:block">${actionWhy(a, act)}${a.role ? ` · ${esc(a.role)}` : ''}</span>
@@ -798,15 +801,25 @@ function renderTabs() {
   strip.querySelectorAll('.tab').forEach(t => t.remove());
   strip.insertAdjacentHTML('afterbegin', tabs.map(([id, label, n]) => `
     <button class="tab ${n === 0 && id !== 'all' ? 'zero' : ''}" role="tab" aria-selected="${filter === id}" data-filter="${id}" type="button"${TAB_TITLE[id] ? ` title="${TAB_TITLE[id]}"` : ''}>
-      ${label}<span class="n">${n}</span>
+      ${id === 'all' ? '' : `<span class="dot" style="--c:${color(id)}" aria-hidden="true"></span>`}${label}<span class="n">${n}</span>
     </button>`).join(''));
   moveTabIndicator();
   markMoreTabs();
   const bar = $('#stage-bar');
   bar.classList.toggle('filtered', filter !== 'all');
   bar.innerHTML = TAB_ORDER.filter(s => counts[s]).map(s =>
-    `<span class="${filter === s ? 'on' : ''}" style="--c:${color(s)};flex-grow:${counts[s]}" title="${TAB_LABEL[s]}: ${counts[s]}"></span>`).join('');
+    `<span class="${filter === s ? 'on' : ''}" data-s="${s}" style="--c:${color(s)};flex-grow:${counts[s]}" title="${TAB_LABEL[s]}: ${counts[s]}"></span>`).join('');
 }
+
+// Pointing at a status tab lights up its share of the bar below, so the colours read as the
+// tabs' rather than as a stray stripe.
+$('#stage-tabs').addEventListener('pointerover', e => {
+  const id = e.target.closest('.tab')?.dataset.filter;
+  const bar = $('#stage-bar');
+  bar.classList.toggle('peek', !!id && id !== 'all');
+  bar.querySelectorAll('span').forEach(s => s.classList.toggle('peek', s.dataset.s === id));
+});
+$('#stage-tabs').addEventListener('pointerleave', () => $('#stage-bar').classList.remove('peek'));
 
 // Fade the strip's right edge while there are tabs past it (see .stage-tabs.more).
 function markMoreTabs() {
@@ -965,7 +978,8 @@ function renderTable() {
       <td class="col-pick"><label class="pick"><input type="checkbox" data-pick="${a.id}" aria-label="Select ${esc(a.company)}"${selected.has(a.id) ? ' checked' : ''}></label></td>
       <td>
         <div class="company">
-          <div style="min-width:0"><div class="name">${hl(a.company)}${a.needsReview ? `<span class="check-chip" title="An email here may be filed under the wrong application">Needs a check</span>` : ''}</div><div class="sub">${hl(a.role)}</div></div>
+          ${monogram(a.company)}
+          <div style="min-width:0"><div class="name">${hl(a.company)}</div><div class="sub">${hl(a.role)}</div>${a.needsReview ? `<span class="check-chip" title="An email here may be filed under the wrong application">Needs a check</span>` : ''}</div>
         </div>
       </td>
       <td class="col-role">
