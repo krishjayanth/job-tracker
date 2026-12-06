@@ -410,9 +410,28 @@ function renderSummary() {
   kpis.innerHTML = steps.map(([label, value, c, sub]) => `
     <li>
       <span class="p-label"><i class="${c ? '' : 'hollow'}" style="${c ? `--c:${c}` : ''}"></i>${label}</span>
-      <span class="p-value">${value}</span>
+      <span class="p-value">${shownKpis.get(label) ?? value}</span>
       <span class="p-sub">${sub}</span>
     </li>`).join('');
+  steps.forEach(([label, value], i) => countTo(kpis.children[i].querySelector('.p-value'), label, value));
+}
+
+// A number that changes after a sync counts to its new value, so you can see something
+// happened; the first time they appear they're simply shown.
+const shownKpis = new Map(); // label → the number on screen right now, mid-count included
+const kpiRuns = new Map(); // label → the running count, so a newer change takes over from it
+function countTo(el, label, to) {
+  const from = shownKpis.get(label);
+  cancelAnimationFrame(kpiRuns.get(label));
+  const show = n => { el.textContent = n; shownKpis.set(label, n); };
+  if (from === undefined || from === to || reduceMotion.matches) return show(to);
+  const start = performance.now(), ms = 600;
+  const step = now => {
+    const t = Math.min(1, (now - start) / ms);
+    show(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+    if (t < 1) kpiRuns.set(label, requestAnimationFrame(step));
+  };
+  kpiRuns.set(label, requestAnimationFrame(step));
 }
 
 function renderSankey() {

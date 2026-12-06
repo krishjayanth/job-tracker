@@ -134,8 +134,16 @@ $('#view-calendar').addEventListener('click', e => {
   if (nav) {
     const step = Number(nav.dataset.calNav);
     const now = new Date();
+    const was = calMonth;
     calMonth = step ? new Date(calMonth.getFullYear(), calMonth.getMonth() + step, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
-    return renderCalendar();
+    renderCalendar();
+    // The new month slides in from the side you moved toward, so the change reads as a step.
+    const dir = Math.sign(calMonth - was);
+    if (dir && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      $('#cal-grid').animate([{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 280, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    }
+    return;
   }
   const more = e.target.closest('[data-cal-more]');
   if (more) {
