@@ -18,7 +18,9 @@
   --nav-bg: rgba(0, 0, 0, .72);
   --spot: rgba(255, 255, 255, .045);
 
-  /* Black and white, like the dashboard; colour means one thing only: a stage. Same values as the app. */
+  /* Black and white, like the dashboard; colour means one thing only: a stage. Same values as the app.
+     Where the page itself uses colour (the glow under the product shot, the four steps), it's
+     these, in the order an application moves through them. */
   --applied: #818cf8;
   --oa: #38bdf8;
   --interview: #fbbf24;
@@ -130,7 +132,19 @@ img { display: block; max-width: 100%; height: auto; }
 .fineprint svg { width: .9rem; height: .9rem; color: var(--text); }
 
 /* The product shot tips back in 3D and flattens as you scroll (see site.js). */
-.stage { margin-top: clamp(3.5rem, 7vw, 5rem); perspective: 1600px; }
+.stage { position: relative; isolation: isolate; margin-top: clamp(3.5rem, 7vw, 5rem); perspective: 1600px; }
+/* A faint wash of the stage colours behind the shot, so it sits in light instead of floating
+   on flat black. It's a still gradient: nothing here moves or repaints while you scroll. */
+.stage::before {
+  content: ""; position: absolute; z-index: -1; inset: -10% max(-6rem, -8vw) auto; height: 75%;
+  background:
+    radial-gradient(38% 50% at 18% 42%, color-mix(in srgb, var(--applied) 45%, transparent), transparent 70%),
+    radial-gradient(40% 40% at 50% 14%, color-mix(in srgb, var(--oa) 30%, transparent), transparent 70%),
+    radial-gradient(38% 50% at 82% 42%, color-mix(in srgb, var(--offer) 32%, transparent), transparent 70%);
+  filter: blur(60px); opacity: .75; pointer-events: none;
+}
+.js .stage::before { animation: glow-in 1600ms var(--ease) 400ms both; }
+@keyframes glow-in { from { opacity: 0; } }
 .frame {
   --tilt: 14deg; --lift: .94;
   position: relative; max-width: 66rem; margin: 0 auto; border-radius: 16px;
@@ -350,7 +364,8 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
 /* ---------------------------------------------------------------- steps */
 .steps { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem; counter-reset: step; }
 .steps::before, .steps::after { content: ""; position: absolute; top: 1.125rem; left: 1.125rem; right: 1.125rem; height: 1px; background: var(--border-2); }
-.steps::after { background: var(--text); transform: scaleX(0); transform-origin: left; }
+/* The line fills through the stages in order, from Applied to Offer, as each step lights up. */
+.steps::after { background: linear-gradient(90deg, var(--applied), var(--oa), var(--interview), var(--offer)); transform: scaleX(0); transform-origin: left; }
 .steps.in::after { transform: scaleX(1); transition: transform 1800ms var(--ease) 200ms; }
 .steps li { position: relative; counter-increment: step; }
 .steps li::before {
@@ -359,12 +374,17 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
   transition: box-shadow 400ms ease, color 400ms ease, background-color 400ms ease;
 }
 .steps.in li::before { background: var(--accent); color: var(--accent-text); box-shadow: 0 0 0 4px var(--bg); transition-delay: calc(var(--i) * 400ms + 300ms); }
+.steps li:nth-child(1) { --c: var(--applied); }
+.steps li:nth-child(2) { --c: var(--oa); }
+.steps li:nth-child(3) { --c: var(--interview); }
+.steps li:nth-child(4) { --c: var(--offer); }
+.steps.in li::before { background: var(--c, var(--accent)); color: #000; box-shadow: 0 0 0 4px var(--bg), 0 0 18px -2px color-mix(in srgb, var(--c, transparent) 55%, transparent); }
 .steps h3 { margin: 0 0 .4rem; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.015em; }
 .steps p { margin: 0; color: var(--muted); font-size: .9375rem; }
 @media (max-width: 52rem) {
   .steps { grid-template-columns: 1fr; gap: 2rem; padding-left: 3.25rem; }
   .steps::before, .steps::after { top: 1.125rem; bottom: 1.125rem; left: 1.125rem; right: auto; width: 1px; height: auto; }
-  .steps::after { transform: scaleY(0); transform-origin: top; }
+  .steps::after { background: linear-gradient(180deg, var(--applied), var(--oa), var(--interview), var(--offer)); transform: scaleY(0); transform-origin: top; }
   .steps.in::after { transform: scaleY(1); }
   .steps li::before { position: absolute; left: -3.25rem; top: -.35rem; margin: 0; }
 }

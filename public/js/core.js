@@ -38,6 +38,17 @@ let seen = null; // id -> lastActivity, to highlight rows that change live
 
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// A company's letter tile: its first letter on a soft colour picked from the name, so the same
+// company always gets the same tile and a long list is easier to scan. The colours are kept
+// low and varied so they never read as a status.
+function monogram(name, extra = '') {
+  const text = String(name || '').trim();
+  const letter = (text.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
+  let h = 0;
+  for (const ch of text.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return `<span class="co-tile ${extra}" style="--h:${h % 360}" aria-hidden="true">${esc(letter)}</span>`;
+}
 const decoder = document.createElement('textarea');
 const decode = s => { decoder.innerHTML = s ?? ''; return decoder.value; }; // Gmail snippets arrive HTML-escaped
 // Only http(s) links become clickable: anything else (javascript:, data:) would run in the page.
