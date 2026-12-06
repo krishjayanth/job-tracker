@@ -76,6 +76,10 @@ img { display: block; max-width: 100%; height: auto; }
   .nav .wrap { gap: .75rem; }
   .nav-links a { padding-inline: .55rem; }
 }
+/* On a phone the bar keeps only the next step and Sign in; Privacy is one scroll away. */
+@media (max-width: 30rem) {
+  .nav-links a[href="#privacy"] { display: none; }
+}
 
 /* ------------------------------------------------------------- buttons */
 .btn {
@@ -192,6 +196,10 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
 }
 .mail .from { color: var(--muted); font: .75rem var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mail .subj { font-size: .875rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Narrow screens: a subject may take two lines, so it reads as an email rather than a fragment. */
+@media (max-width: 36rem) {
+  .mail .subj { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+}
 .mail.done { opacity: .55; }
 .mail.active { box-shadow: inset 0 0 0 1px var(--text); transform: translateX(4px); }
 /* A scan line passes over the email while it's being read. */
@@ -264,6 +272,9 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
 .bento h3 { margin: 0 0 .4rem; font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
 .bento p { margin: 0; color: var(--muted); font-size: .9375rem; }
 .bento .viz { margin-top: auto; padding-top: 1.75rem; }
+/* The flow chart's card is two rows tall: the chart sits in the middle of the space under the
+   text rather than dropping to the bottom edge and leaving a gap above it. */
+.b-b .viz { margin-block: auto; padding-block: 1.75rem .25rem; }
 .b-a { grid-area: a; } .b-b { grid-area: b; } .b-c { grid-area: c; } .b-d { grid-area: d; } .b-e { grid-area: e; } .b-f { grid-area: f; }
 @media (max-width: 60rem) { .bento { grid-template-columns: 1fr 1fr; grid-template-areas: "a a" "b b" "c d" "e e" "f f"; } }
 @media (max-width: 36rem) { .bento { grid-template-columns: 1fr; grid-template-areas: "a" "b" "c" "d" "e" "f"; } }
@@ -387,6 +398,19 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2rem, 4.4vw, 3.25rem); line-he
 .faq details[open] .answer { animation: open 400ms var(--ease); }
 @keyframes open { from { opacity: 0; transform: translateY(-6px); } }
 .faq .answer p { margin: 0; }
+/* Where the browser can animate to a height of "auto", the answer's space opens and closes
+   smoothly instead of snapping, and the text fades both ways. Elsewhere it opens as above. */
+@supports (interpolate-size: allow-keywords) {
+  .faq details { interpolate-size: allow-keywords; }
+  .faq details::details-content {
+    block-size: 0; overflow: clip;
+    transition: block-size 380ms var(--ease), content-visibility 380ms allow-discrete;
+  }
+  .faq details[open]::details-content { block-size: auto; }
+  .faq details[open] .answer { animation: none; }
+  .faq .answer { opacity: 0; translate: 0 -4px; transition: opacity 200ms ease, translate 380ms var(--ease); }
+  .faq details[open] .answer { opacity: 1; translate: none; transition-delay: 60ms; }
+}
 
 /* ------------------------------------------------------------------ cta */
 .cta-card { position: relative; padding: clamp(4.5rem, 10vw, 8rem) 1.5rem; text-align: center; border-radius: 24px; overflow: hidden; isolation: isolate; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
