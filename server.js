@@ -16,6 +16,7 @@ import { initSecrets } from './src/secrets.js';
 import { canBlockDomain, senderDomain } from './src/jobcheck.js';
 import { addReport, listReports, openCount, setReportStatus, deleteReport, deleteReportsBy } from './src/reports.js';
 import { getUser, knownUser, allUsers, userIds, releaseIdleUsers, deleteUser, joinDates, LOCAL_ID, DEMO_ID } from './src/users.js';
+import { logoDomain, logoFor, knownMissing } from './src/logos.js';
 import { recordError, listErrors, openErrorCount, setErrorStatus, deleteError, flushErrors } from './src/errors.js';
 import { accountSummary, attentionFor, noteSeen } from './src/accounts.js';
 import { buildDemoAccounts, buildDemoErrors, buildDemoFeedback, buildDemoResumes } from './src/demo.js';
@@ -270,6 +271,8 @@ app.get('/api/state', async (req, res) => {
       resumeVersion: versionFor(a, versions, db.timeZone)?.id ?? null,
       // How far a re-scan of just this application's emails has got, while one runs.
       rescanProgress: user.mailbox.appProgress?.get(a.id) ?? null,
+      // The company's own site, for its logo (see src/logos.js); none once we know it has no icon.
+      logo: (site => site && !knownMissing(site) ? site : null)(logoDomain(a)),
       // The sender domain you could block from each email (none for Gmail, hiring software...).
       events: a.events.map(e => e.from && canBlockDomain(senderDomain(e.from)) ? { ...e, blockable: senderDomain(e.from) } : e),
     })),
@@ -883,6 +886,23 @@ app.post('/api/resume/latex-starter', async (req, res) => {
   if (saved.error) return res.status(saved.status || 400).json({ error: saved.error });
   broadcast(user.id);
   res.json({ version: versionMeta(saved.version) });
+});
+
+// A company's logo, fetched once by the server for everyone (see src/logos.js). Only for a
+// site one of your own applications points to, so this can't be used to fetch anything else.
+app.get('/api/logo/:site', async (req, res) => {
+  const site = String(req.params.site).toLowerCase();
+  if (!req.account.store.db.applications.some(a => logoDomain(a) === site)) return res.status(404).end();
+  try {
+    const logo = await logoFor(site);
+    // Browsers keep the answer, a missing logo included, so a redraw doesn't ask again.
+    res.set({ 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+    if (!logo) return res.status(404).end();
+    res.type(logo.type).send(logo.data);
+  } catch (err) {
+    recordError('logos', err, { userId: req.account.id, level: 'warning' });
+    res.status(502).end();
+  }
 });
 
 // A version's PDF: shown on the page as its real pages. Only a PDF is kept.

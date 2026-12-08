@@ -95,4 +95,6 @@ defines (functions called later can use anything). D3 is served from `node_modul
   Commit subjects follow the same style ("Let the owner re-scan one account from its problem report").
 - Comments explain *why* in full sentences; match that density.
 - `.impeccable/config.json` records accepted design-checker exceptions (Geist font, the landing-page shimmer).
-  The dashboard and landing page (`public-site/`) share Geist and CSS custom-property themes for light/dark.
+  The landing page (`public-site/`) uses Geist. The dashboard's look is `public/ios.css`, loaded over `styles.css`:
+  Space Grotesk, a pure black dark theme, Liquid Glass on what floats (sidebar, top bar controls, details panel)
+  and glass lines instead of cards. Removing that one `<link>` brings back the plain `styles.css` look.

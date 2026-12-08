@@ -31,7 +31,7 @@
   --withdrawn: #a3a3a3;
   --no_response: #6b6b6b;
   --in_progress: #e5e5e5;
-  --flow-alpha: .22;
+  --flow-ink: rgba(255, 255, 255, .11); /* every flow at rest: one quiet neutral */
   /* The resume preview's highlighter: a green wash with a solid line under it marks
      every line to change. The one colour here that isn't a stage. */
   --mark: rgba(34, 197, 94, .3);
@@ -89,7 +89,7 @@
   --rejected: #e11d48;
   --no_response: #8f8f8f;
   --in_progress: #262626;
-  --flow-alpha: .26;
+  --flow-ink: rgba(0, 0, 0, .08);
   --mark: rgba(34, 197, 94, .3);
   --mark-soft: rgba(34, 197, 94, .14);
   --mark-line: rgba(21, 128, 61, .9);
@@ -309,7 +309,8 @@ input, textarea { caret-color: var(--accent); }
 /* ------------------------------------------------------------------ sankey */
 .sankey { position: relative; width: 100%; min-height: 200px; }
 .sankey svg { display: block; width: 100%; overflow: visible; }
-.sankey .link { fill: none; stroke-opacity: var(--flow-alpha); transition: stroke-opacity .18s var(--ease), opacity .18s var(--ease); }
+.sankey .link { fill: none; stroke: var(--flow-ink); cursor: pointer; transition: stroke-opacity .18s var(--ease), opacity .18s var(--ease); }
+.sankey .link:focus-visible { outline: none; stroke: var(--accent); stroke-opacity: .5; }
 .sankey .node { cursor: pointer; }
 .sankey .node rect, .sankey .node text { transition: opacity .18s var(--ease); }
 /* Hovering a stage or flow: everything unrelated steps back */
@@ -368,7 +369,7 @@ input, textarea { caret-color: var(--accent); }
 .action-list.more-above { --fade-top: 28px; }
 .action-list.more-below { --fade-bottom: 56px; }
 .action-item {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: start;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0; align-items: start;
   padding: 11px 8px; border-radius: var(--radius-sm); cursor: pointer;
   border: none; background: none; width: 100%; text-align: left;
 }
@@ -548,7 +549,7 @@ table.apps { width: 100%; border-collapse: collapse; }
 .apps tbody tr.fresh { animation: fresh 2.4s var(--ease); }
 @keyframes fresh { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 
-.company { display: flex; align-items: center; gap: 11px; font-weight: 600; min-width: 0; letter-spacing: -.005em; }
+.company { display: flex; align-items: center; gap: 0; font-weight: 600; min-width: 0; letter-spacing: -.005em; }
 .company .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .company .sub { display: none; }
 .role { max-width: 330px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
@@ -697,19 +698,23 @@ table.apps { width: 100%; border-collapse: collapse; }
 /* In the table the chip gets its own line under the name, so a long name can't cut it off. */
 .company .check-chip { margin: 4px 0 0; }
 
-/* A company's letter tile (monogram() in core.js). The hue comes from the name; the colour
-   stays soft so it reads as "which company", never as a status. */
-.co-tile {
-  --tile: oklch(70% .1 var(--h));
-  display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px;
-  background: color-mix(in oklch, var(--tile) 15%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tile) 22%, transparent);
-  color: color-mix(in oklch, var(--tile) 75%, var(--text));
-  font-size: 12.5px; font-weight: 650; line-height: 1; letter-spacing: 0; user-select: none;
+/* A company's logo (companyLogo() in core.js). Icons are drawn for light pages, so each sits
+   on a small white plate in both themes; a ring keeps the plate's edge on a light page and it's
+   dimmed a touch on a dark one so it doesn't glare. An empty slot keeps names lined up. */
+.co-slot { flex: none; width: 28px; height: 28px; }
+.no-logos .co-slot { width: 0; margin: 0 !important; }
+.co-logo {
+  display: block; width: 100%; height: 100%; padding: 5px; border-radius: 8px; object-fit: contain;
+  background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .25);
 }
-[data-theme="light"] .co-tile { --tile: oklch(55% .12 var(--h)); }
-.co-tile-lg { width: 40px; height: 40px; border-radius: 11px; font-size: 16px; }
-.action-item .co-tile { margin-top: 1px; }
+[data-theme="light"] .co-logo { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
+:root:not([data-theme="light"]) .co-logo { filter: brightness(.94); }
+.co-slot-lg { width: 40px; height: 40px; }
+.co-slot-lg .co-logo { padding: 7px; border-radius: 11px; }
+.co-slot-lg:empty { display: none; }
+.action-item .co-slot { margin: 1px 12px 0 0; }
+.action-item .action-side { margin-left: 12px; }
+.company .co-slot { margin-right: 11px; }
 
 /* ------------------------------------------------------------------ sidebar */
 /* A heavier, darker material than the page: structure, not content. */
