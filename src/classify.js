@@ -1,4 +1,4 @@
-import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, rejectionWords, AI_INTERVIEW } from './rules.js';
+import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, rejectionWords, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
 import { classifyWithGroq, isJobEmailWithGroq, MODEL } from './groq.js';
 import { jobSignal, senderAddress } from './jobcheck.js';
 import { recordError } from './errors.js';
@@ -47,7 +47,12 @@ export function mergeWithRules(llm, rules, email, { timeZone } = {}) {
     stage = rules?.stage ?? 'applied';
   }
   if (stage === 'withdrawn' && !/withdr[ae]w/i.test(raw)) stage = rules?.stage ?? 'applied';
-  if (stage === 'interview' && AI_INTERVIEW.test(raw)) stage = 'oa';
+  // A live conversation is an interview even when HireVue sends it or it mentions the
+  // on-demand interview before it. The rules know a booking when they see one, so when
+  // they say interview and the email is live, they settle it.
+  const live = LIVE_INTERVIEW.test(`${email.subject}\n${email.body}`);
+  if (stage === 'interview' && !live && AI_INTERVIEW.test(raw)) stage = 'oa';
+  if (stage === 'oa' && live && rules?.stage === 'interview') stage = 'interview';
   if (rules?.stage && rules.stage !== stage && llm.confidence !== 'high') {
     review.push({ about: 'stage', text: `Unclear what stage this is: read as ${stage}, but the wording also suggests ${rules.stage}.` });
   }

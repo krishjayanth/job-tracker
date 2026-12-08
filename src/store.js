@@ -609,6 +609,13 @@ export class Store {
       // A different, known role at the same company is a separate application.
       const unknownRole = sameCompany.filter(a => !a.role);
       if (unknownRole.length) return { app: unknownRole.at(-1), guess: several, candidates: several ? sameCompany : undefined };
+      // Except for assessments: they go to people who already applied, and often name the
+      // test ("ACN_HackerRank_AI Native Software Engineer_CL11") rather than the job, so one
+      // goes with an application still open there. `otherRole` says the role didn't match.
+      if (stage === 'oa') {
+        const open = sameCompany.filter(a => !isClosed(a)).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity));
+        if (open.length) return { app: open[0], guess: open.length > 1, candidates: open.length > 1 ? open : undefined, otherRole: true };
+      }
       return none;
     }
     sameCompany.sort((a, b) => b.lastActivity.localeCompare(a.lastActivity));

@@ -439,3 +439,25 @@ test('mergeApplications: refuses an unknown application or nothing to merge, and
   assert.equal(s.applications.find(x => x.id === a.id).events.length, 1);
   assert.equal(s.applications.find(x => x.id === b.id).status, 'rejected');
 });
+
+test('matchApplication: an assessment naming a test instead of the job joins the open application', () => {
+  // HackerRank invites name the test ("ACN_HackerRank_AI Native Software Engineer_CL11"), not the job.
+  gmailApp({ company: 'Tailwind Traders', role: 'Analyst', events: [['2026-03-01', 'applied'], ['2026-03-10', 'rejected']] });
+  const open = gmailApp({ company: 'Tailwind Traders', role: 'Technology Analyst Intern' });
+  const m = s.matchApplication({ company: 'Tailwind Traders', role: 'AI Native Software Engineer', date: at('2026-11-30'), stage: 'oa' });
+  assert.equal(m.app, open);
+  assert.equal(m.guess, false);
+  assert.equal(m.otherRole, true);
+  // A confirmation for a different role is still an application of its own.
+  assert.equal(s.matchApplication({ company: 'Tailwind Traders', role: 'AI Native Software Engineer', date: at('2026-11-30'), stage: 'applied' }).app, null);
+  // With two open applications it's a guess between them.
+  gmailApp({ company: 'Tailwind Traders', role: 'Data Engineer Intern' });
+  const two = s.matchApplication({ company: 'Tailwind Traders', role: 'AI Native Software Engineer', date: at('2026-11-30'), stage: 'oa' });
+  assert.equal(two.guess, true);
+  assert.equal(two.candidates.length, 2);
+});
+
+test('matchApplication: an assessment for a company whose applications have all ended starts a new one', () => {
+  gmailApp({ company: 'Tailwind Traders', role: 'Analyst', events: [['2026-03-01', 'applied'], ['2026-03-10', 'rejected']] });
+  assert.equal(s.matchApplication({ company: 'Tailwind Traders', role: 'AI Native Software Engineer', date: at('2026-11-30'), stage: 'oa' }).app, null);
+});

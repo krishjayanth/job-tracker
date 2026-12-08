@@ -11,8 +11,8 @@ const RULES = [
   ['offer', /\b(pleased|excited|happy|delighted|thrilled) to (extend|offer) (you )?(a |an |the |our )?(formal |verbal |official |conditional )?(offer|position|role|internship|job|employment)\b|\boffer letter\b|\boffer of employment\b|\bjob offer\b|\b(formal|verbal|conditional) offer\b/i],
   ['rejected', /\bunfortunately\b|\bnot (to )?(be )?mov(e|ing) forward\b|\b(decided|chosen) to (pursue|proceed|move forward) with other\b|\bother candidates\b|\bnot been selected\b|\bno longer (being )?considered\b|\bposition has been filled\b|\bwill not be (proceeding|progressing)\b|\bregret to inform\b|\bnot a match at this time\b/i],
   ['withdrawn', /\b(you|you've|you have) (have )?withdrawn your (job )?application\b|\bapplication (has been |was )?withdrawn\b|\bwithdrawal of your application\b|\bconfirm(ing)? (that )?you('ve| have)? withdr[ae]wn?\b/i],
-  ['oa', /\b(online|technical|coding|skills?) (assessment|challenge|test)\b|\bhackerrank\b|\bcodesignal\b|\bcodility\b|\btake[- ]home\b|\bhirevue\b|\bmodern ?hire\b|\bspark ?hire\b|\bharqen\b|\b(ai|one-way|recorded|pre-recorded|asynchronous|async|on-demand|digital) (video )?interview\b|\bcomplete (the|an|your) assessment\b|\bassessment (link|invitation)\b|\b(pre-employment|cognitive) assessment\b|\binvited to (an? |the )?[\w -]{0,30}assessment\b/i],
-  ['interview', /\b(schedule|invite you to|invitation to|availability for|book) (an? |your |a time for (an? |your )?)?(phone |video |virtual |onsite |on-site |technical |final |first )?(round )?(interview|screen|call|chat|conversation)\b|\binterview (invitation|request|confirmation|scheduled)\b|\bphone screen\b|\bnext round\b/i],
+  ['oa', /\b(online|technical|coding|skills?) (assessment|challenge|test)\b|(?<![a-z])(hackerrank|codesignal|codility)(?![a-z])|\btake[- ]home\b|\bhirevue\b|\bmodern ?hire\b|\bspark ?hire\b|\bharqen\b|\b(ai|one-way|recorded|pre-recorded|asynchronous|async|on-demand|digital) (video )?interview\b|\bcomplete (the|an|your) assessment\b|\bassessment (link|invitation)\b|\b(pre-employment|cognitive) assessment\b|\binvited to (an? |the )?[\w -]{0,30}assessment\b/i],
+  ['interview', /\b(schedule|invite you to|invitation to|availability for|book) (an? |your |a time for (an? |your )?)?(phone |video |virtual |onsite |on-site |technical |final |first )?(round )?(interview|screen|call|chat|conversation)\b|\binvited to (an? )?(live )?conversation\b|\b(interview|conversation) (invitation|request|confirmation|scheduled)\b|\bphone screen\b|\bnext round\b/i],
   ['applied', /\bthank(s| you) for (your )?(applying|application|interest|submitting)\b|\bapplication (has been |was )?(received|submitted|sent)\b|\bwe('ve| have) received your (job )?application\b|\bsuccessfully (applied|submitted)\b|\byour application (to|for|was sent)\b|\b(started|complete) your (job )?application\b|\breceived your [\w .&'-]{1,40} application\b/i],
 ];
 
@@ -22,6 +22,7 @@ const RULES = [
 const CONDITION = /\b(if|unless|otherwise|failure to|fail(s|ing)? to)\b/i;
 const withoutConditions = text => text.split(/(?<=[.!?])\s+|\n+/).filter(s => !CONDITION.test(s)).join('\n');
 const REJECTED = RULES.find(([name]) => name === 'rejected')[1];
+const INTERVIEW = RULES.find(([name]) => name === 'interview')[1];
 
 // The words that make an email read as a rejection, or '' if none do.
 export function rejectionWords({ subject = '', body = '' }) {
@@ -31,6 +32,11 @@ export function rejectionWords({ subject = '', body = '' }) {
 // Interviews with no person on the other end (an AI, or a recorded one-way video on
 // HireVue and the like) work like assessments: you complete them on your own by a deadline.
 export const AI_INTERVIEW = /\b(ai|one-way|recorded|pre-recorded|asynchronous|async|on-demand|digital) (video )?interview\b|\bhirevue\b|\bmodern ?hire\b|\bspark ?hire\b|\bharqen\b/i;
+
+// Signs of a real person on the other end: a live conversation, or a meeting link. HireVue
+// and the like book these too, so the sender, or the on-demand interview that came before,
+// being mentioned doesn't make one an assessment.
+export const LIVE_INTERVIEW = /\blive (video )?(interview|conversation|call)\b|\bconversation (with|request)\b|\b(invited to|schedule|book) (an? |your )?(live |video |phone )?(conversation|call)\b|\bmeet with\b|\bzoom\b|\bmicrosoft teams\b|\bgoogle meet\b|\bwebex\b/i;
 
 // Where a captured company name ends inside a subject line.
 const END = String.raw`(?=[!,|;?]|\.(?:\s|$)|:\s| [-–—] | for | with | and its |$)`;
@@ -275,8 +281,11 @@ export function classifyWithRules({ from, subject: rawSubject, body }) {
     // assessment invites) is too unreliable on its own.
     (name !== 'offer' || OFFER_IN_SUBJECT.test(subject)))?.[0] ?? null;
   // "Interview with ..." in a subject is a strong signal on its own; an AI or recorded
-  // interview is an assessment.
-  if (stage !== 'rejected' && stage !== 'offer' && AI_INTERVIEW.test(`${from}\n${text}`)) stage = 'oa';
+  // interview is an assessment, unless the email books a live conversation ("thanks for
+  // your on-demand interview, let's schedule a conversation" is the step after one).
+  const live = LIVE_INTERVIEW.test(text);
+  if (stage === 'oa' && live && INTERVIEW.test(text)) stage = 'interview';
+  if (stage !== 'rejected' && stage !== 'offer' && !live && AI_INTERVIEW.test(`${from}\n${text}`)) stage = 'oa';
   else if ((stage === 'applied' || stage === null) && /\binterview\b/i.test(subject)) stage = 'interview';
   if (!stage) return null;
 

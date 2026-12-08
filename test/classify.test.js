@@ -229,3 +229,11 @@ test('job check: when Groq has retired a small model you chose, it moves to the 
   assert.ok(calls[1][1] > 60);
   resetGateModelForTests();
 });
+
+test('merge: a live conversation booked through HireVue is an interview, whatever the model says', () => {
+  const live = { from: 'Fourth Coffee <noreply@hirevue.com>', subject: 'You are invited to a Conversation with Fourth Coffee',
+    date: '2026-12-07T12:00:00.000Z', body: 'Fourth Coffee would like to meet with you for a live video conversation. Please choose a time.' };
+  const read = over => mergeWithRules(llm({ company: 'Fourth Coffee', ...over }), classifyWithRules(live), live);
+  assert.equal(read({ stage: 'interview' }).stage, 'interview');
+  assert.equal(read({ stage: 'oa' }).stage, 'interview');
+});

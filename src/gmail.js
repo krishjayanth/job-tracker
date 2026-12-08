@@ -470,6 +470,7 @@ export class Mailbox {
           // with a key, let the model choose from that short list; otherwise ask you.
           const picked = match.guess ? await this.pickApplication(email, match.candidates) : null;
           if (match.guess && !picked) review.push({ about: 'application', text: `You have several applications at ${match.app.company}, and this email doesn't say which job it's about.` });
+          else if (match.otherRole && !match.guess) review.push({ about: 'application', text: `This assessment names "${role}", not "${match.app.role}", so it was put with your open application at ${match.app.company}.` });
           app = picked || match.app || store.createApplication({ company, role, jobId, source: 'gmail' });
           if (!app.role && role) app.role = role;
           if (!app.jobId && jobId) app.jobId = jobId;
