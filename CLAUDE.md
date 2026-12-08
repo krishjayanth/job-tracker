@@ -95,6 +95,8 @@ defines (functions called later can use anything). D3 is served from `node_modul
   Commit subjects follow the same style ("Let the owner re-scan one account from its problem report").
 - Comments explain *why* in full sentences; match that density.
 - `.impeccable/config.json` records accepted design-checker exceptions (Geist font, the landing-page shimmer).
-  The landing page (`public-site/`) uses Geist. The dashboard's look is `public/ios.css`, loaded over `styles.css`:
+  The landing page (`public-site/`) uses Space Grotesk like the dashboard (Geist Mono for code), and ports 21st.dev
+  components to plain JS/CSS in `site.js`/`site.css` (no React there). Its product shot is captured from
+  `npm run demo`. The dashboard's look is `public/ios.css`, loaded over `styles.css`:
   Space Grotesk, a pure black dark theme, Liquid Glass on what floats (sidebar, top bar controls, details panel)
   and glass lines instead of cards. Removing that one `<link>` brings back the plain `styles.css` look.

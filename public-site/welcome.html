@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/site.css">
   <script>document.documentElement.classList.add('js')</script>
 </head>
@@ -33,12 +33,9 @@
   </header>
 
   <main>
-    <!-- Hero -->
+    <!-- Hero: one claim, one action. -->
     <div class="hero">
-      <div class="wrap">
-        <a class="pill rise" style="--i:0" href="https://github.com/krishjayanth/job-tracker" rel="noopener">
-          <span class="tag">Open source</span> Read the code on GitHub <span class="arrow" aria-hidden="true">→</span>
-        </a>
+      <div class="wrap hero-copy">
         <h1 class="display">
           <span class="w rise" style="--i:1">Your</span> <span class="w rise" style="--i:2">job</span> <span class="w rise" style="--i:3">search,</span>
           <span class="w rise" style="--i:4">kept</span> <span class="w rise" style="--i:5">up</span> <span class="w rise" style="--i:6">to</span> <span class="w rise" style="--i:7">date</span>
@@ -51,27 +48,21 @@
             <svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.8 6C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.7A14.6 14.6 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.7l7.9-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6C6.6 42.6 14.6 48 24 48z"/></svg>
             Sign up with Google
           </a>
-          <a class="btn btn-ghost open-only" href="#how">See how it works</a>
-          <a class="btn btn-ghost invite-only" href="/auth/google">
-            <svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.8 6C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.7A14.6 14.6 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.7l7.9-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6C6.6 42.6 14.6 48 24 48z"/></svg>
-            Sign in with Google
-          </a>
+          <a class="text-link open-only" href="#demo">See it work <span class="arrow" aria-hidden="true">→</span></a>
+          <a class="text-link invite-only" href="/auth/google">Have an invite? Sign in <span class="arrow" aria-hidden="true">→</span></a>
         </div>
-        <ul class="fineprint rise" style="--i:12">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Read-only Gmail access</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Updates every 5 minutes</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Free and open source</li>
-        </ul>
       </div>
 
+      <!-- The product in a device frame that tips back and flattens as you scroll (after Aceternity's
+           Container Scroll Animation on 21st.dev; see site.js). -->
       <div class="stage wrap">
         <div class="frame rise" style="--i:13">
-          <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>nuj · Dashboard</span></div>
-          <picture>
-            <source type="image/avif" srcset="/dashboard-dark-1440.avif 1440w, /dashboard-dark-2880.avif 2880w" sizes="(min-width: 70rem) 66rem, 100vw">
-            <source type="image/webp" srcset="/dashboard-dark-1440.webp 1440w, /dashboard-dark-2880.webp 2880w" sizes="(min-width: 70rem) 66rem, 100vw">
-            <img src="/dashboard-dark.png" width="2880" height="2000" fetchpriority="high" decoding="async" alt="The nuj dashboard: counts by stage, a flow chart of where 38 applications went, a list of assessments due soon, and a table of every application">
-          </picture>
+          <div class="screen">
+            <picture>
+              <source type="image/webp" srcset="/dashboard-glass-1440.webp 1440w, /dashboard-glass-2880.webp 2880w" sizes="(min-width: 70rem) 64rem, 100vw">
+              <img src="/dashboard-glass-2880.png" width="2880" height="2000" fetchpriority="high" decoding="async" alt="The nuj dashboard: 39 applications, a flow chart of where they went, what needs your action next with deadlines and an interview time, and the table of every application">
+            </picture>
+          </div>
         </div>
       </div>
     </div>
@@ -139,7 +130,8 @@
       </div>
     </section>
 
-    <!-- Features -->
+    <!-- Features: the real product, close up. Each picture's edge lights up nearest the pointer
+         (after Aceternity's Glowing Effect on 21st.dev; see site.js). -->
     <section id="features">
       <div class="wrap">
         <div class="section-head" data-reveal>
@@ -147,82 +139,52 @@
           <p>Statuses come from the emails companies already send you, so the tracker stays current on its own.</p>
         </div>
 
-        <div class="bento">
-          <article class="card spot b-a" data-reveal>
-            <h3>Updates itself</h3>
-            <p>Checks Gmail every few minutes and streams changes to every open tab.</p>
-            <div class="viz">
-              <!-- New entries arrive at the top every few seconds (see site.js). -->
-              <ul class="log" aria-label="Recent sync activity">
-                <li><time>09:41</time><span class="msg">Synced · 2 new updates</span><b>+2</b></li>
-                <li><time>09:36</time><span class="msg">Synced · no changes</span><b style="color:var(--muted)">0</b></li>
-                <li><time>09:31</time><span class="msg">Northwind moved to Assessment</span><b style="color:var(--oa)">Assessment</b></li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="card spot b-b" data-reveal style="--d:1">
-            <h3>See where they all went</h3>
-            <p>A flow chart traces every application from Applied to an offer, a rejection or silence. Click a stage to filter.</p>
-            <div class="viz">
-              <svg class="flow" viewBox="0 0 400 250" role="img" aria-label="Example flow: applications splitting into assessment, interview, offer, rejected and no response">
-                <path pathLength="1" style="--i:0" d="M14 125 C 90 125, 90 90, 160 90" stroke="var(--oa)" stroke-opacity=".6" stroke-width="16"/>
-                <path pathLength="1" style="--i:1" d="M14 125 C 140 125, 160 30, 300 30" stroke="var(--rejected)" stroke-opacity=".45" stroke-width="18"/>
-                <path pathLength="1" style="--i:2" d="M14 125 C 140 125, 160 220, 300 220" stroke="var(--muted)" stroke-opacity=".35" stroke-width="24"/>
-                <path pathLength="1" style="--i:3" d="M160 90 C 230 90, 230 115, 300 115" stroke="var(--interview)" stroke-opacity=".65" stroke-width="9"/>
-                <path pathLength="1" style="--i:4" d="M160 90 C 230 90, 230 165, 300 165" stroke="var(--offer)" stroke-opacity=".75" stroke-width="4"/>
-                <rect x="6" y="80" width="8" height="90" rx="3" fill="var(--applied)"/>
-                <text x="310" y="34">Rejected</text>
-                <text x="310" y="119">Interview</text>
-                <text x="310" y="169">Offer</text>
-                <text x="310" y="224">No response</text>
-              </svg>
-              <p class="legend"><span style="--c:var(--applied)">Applied</span><span style="--c:var(--oa)">Assessment</span></p>
-            </div>
-          </article>
-
-          <article class="card spot b-c" data-reveal>
-            <h3>Never miss a deadline</h3>
-            <p>Finds "complete by Oct 9" and "expires in 5 days" in emails.</p>
-            <div class="viz chips">
-              <div class="chip" style="--c:var(--danger)">Northwind OA <b>today, 11:59 PM</b></div>
-              <div class="chip" style="--c:var(--interview)">Lumen Labs <b>in 3 days</b></div>
-              <div class="chip">Halcyon <b>Nov 2</b></div>
-            </div>
-          </article>
-
-          <article class="card spot b-d" data-reveal style="--d:1">
-            <h3>Your edits stick</h3>
-            <p>Rename, re-status or add notes. A full re-scan keeps every change.</p>
-            <div class="viz diff">
-              <div class="del">company: "Fmr"</div>
-              <div class="add">company: "Fidelity Investments"</div>
-            </div>
-          </article>
-
-          <article class="card spot b-e" data-reveal>
-            <h3>Export to Excel</h3>
-            <p>Download the table exactly as you've filtered and sorted it.</p>
-            <div class="viz">
-              <div class="file"><span class="ext">XLSX</span><span class="bar"><i></i></span><span class="mono" style="font-size:.75rem;color:var(--muted)">38 rows</span></div>
-            </div>
-          </article>
-
-          <article class="card spot b-f" data-reveal style="--d:1">
-            <h3>AI, checked by rules</h3>
-            <p>A language model reads each email, then hand-tuned rules check its answer. If the model is unavailable, the rules take over.</p>
-            <div class="viz checks-row">
-              <span class="gtag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>stage</span>
-              <span class="gtag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>company</span>
-              <span class="gtag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>role</span>
-              <span class="gtag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>job_id</span>
-              <span class="gtag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>deadline</span>
-            </div>
-          </article>
+        <div class="feature" data-reveal>
+          <div class="feature-copy">
+            <p class="kicker">Overview</p>
+            <h3>See where every application went.</h3>
+            <p>A flow chart traces each one from Applied through assessments and interviews to an offer, a rejection or silence. Click a stage or a flow to see just those.</p>
+          </div>
+          <figure class="shot glow-card"><img src="/shot-flow.webp" width="736" height="502" loading="lazy" decoding="async" alt="Flow chart: 39 applications, 12 to an assessment, 9 to an interview, 2 offers, 13 rejected, 10 with no response"></figure>
         </div>
+
+        <div class="feature flip" data-reveal>
+          <div class="feature-copy">
+            <p class="kicker">Next steps</p>
+            <h3>Know what needs you today.</h3>
+            <p>Deadlines found in the emails, interviews coming up and anything nuj wasn't sure where to file, soonest first. Mark an assessment done in one click.</p>
+          </div>
+          <figure class="shot glow-card"><img src="/shot-action.webp" width="436" height="502" loading="lazy" decoding="async" alt="Needs your action: an assessment due tomorrow, an interview on Dec 10 at 2:00 PM, and two more assessments with their due dates"></figure>
+        </div>
+
+        <div class="feature" data-reveal>
+          <div class="feature-copy">
+            <p class="kicker">Each application</p>
+            <h3>Every email, in order.</h3>
+            <p>Open an application to see what matters at its stage on top (the interview's day and time, an assessment's deadline, how long you've waited) and every email under it.</p>
+          </div>
+          <figure class="shot glow-card tall"><img src="/shot-panel.webp" width="480" height="700" loading="lazy" decoding="async" alt="An application's panel: the interview on Thursday, Dec 10 at 2:00 PM with Add to Google, and its timeline of emails"></figure>
+        </div>
+
+        <div class="feature wide" data-reveal>
+          <div class="feature-copy">
+            <p class="kicker">Calendar</p>
+            <h3>Deadlines and interviews, on your calendar.</h3>
+            <p>Everything with a date shows on a calendar, and in a private feed that Google Calendar or any calendar app can follow.</p>
+          </div>
+          <figure class="shot glow-card"><img src="/shot-calendar.webp" width="1132" height="616" loading="lazy" decoding="async" alt="December calendar with interviews at their times and assessment deadlines on their days"></figure>
+        </div>
+
+        <ul class="more" data-reveal>
+          <li><h3>Updates itself</h3><p>Checks Gmail every five minutes and streams changes to every open tab.</p></li>
+          <li><h3>An honest resume review</h3><p>A strict recruiter's score, rewrites for bullets that don't show results, and how well you fit one job.</p></li>
+          <li><h3>Your edits stick</h3><p>Rename, merge, re-status or add notes. A full re-scan keeps every change, and Undo is one click away.</p></li>
+          <li><h3>AI, checked by rules</h3><p>A language model reads each email and hand-tuned rules check its answer. If the model is down, the rules take over.</p></li>
+          <li><h3>Export to Excel</h3><p>Download the table exactly as you've filtered and sorted it.</p></li>
+          <li><h3>Keyboard first</h3><p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> to find any application or run any action.</p></li>
+        </ul>
       </div>
     </section>
-
 
     <!-- How it works -->
     <section id="how">
@@ -251,10 +213,10 @@
         </figure>
 
         <ol class="steps" data-reveal>
-          <li style="--i:0"><h3>Narrow the inbox</h3><p>A Gmail search keeps only emails from hiring platforms or about applications. Nothing else is opened.</p></li>
-          <li style="--i:1"><h3>Understand each email</h3><p>Each match is read for the company, role, job ID and stage, then checked against rules.</p></li>
-          <li style="--i:2"><h3>Group into applications</h3><p>Emails join an application by thread, then company and job ID, then company and role.</p></li>
-          <li style="--i:3"><h3>Work out the status</h3><p>Status comes from the email timeline, so it's always the latest thing the company told you.</p></li>
+          <li><h3>Narrow the inbox</h3><p>A Gmail search keeps only emails from hiring platforms or about applications. Nothing else is opened.</p></li>
+          <li><h3>Understand each email</h3><p>Each match is read for the company, role, job ID and stage, then checked against rules.</p></li>
+          <li><h3>Group into applications</h3><p>Emails join an application by thread, then company and job ID, then company and role.</p></li>
+          <li><h3>Work out the status</h3><p>Status comes from the email timeline, so it's always the latest thing the company told you.</p></li>
         </ol>
       </div>
     </section>
@@ -262,18 +224,17 @@
     <!-- Privacy -->
     <section id="privacy">
       <div class="wrap">
-        <div class="card privacy-band" data-reveal>
+        <div class="privacy-band" data-reveal>
           <div class="copy">
-            <svg class="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>
             <h2>Read-only, by design.</h2>
             <p>nuj can look at your inbox but never change it, and it only reads the emails it needs.</p>
-            <a class="btn btn-ghost btn-sm" href="/privacy">Read the privacy policy <span class="arrow" aria-hidden="true">→</span></a>
+            <a class="text-link" href="/privacy">Read the privacy policy <span class="arrow" aria-hidden="true">→</span></a>
           </div>
           <ul class="checklist">
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Read-only Gmail access. It can't send, delete or change anything.</li>
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Only application emails are read. Full email bodies are never stored.</li>
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>No ads, no analytics, and your data is never sold.</li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Disconnect Gmail any time, and the stored access is deleted.</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Free and open source. Disconnect Gmail any time, and the stored access is deleted.</li>
           </ul>
         </div>
       </div>
@@ -295,6 +256,10 @@
             <div class="answer"><p>Only emails that match the application search, and only if you add your own free Groq API key. For each, the sender, date, subject and up to the first 3,500 characters of the message are sent to Groq to work out the company, role and stage. Without a key, or if Groq is unavailable, built-in rules handle it and nothing is sent.</p></div>
           </details>
           <details>
+            <summary>What does Resume insights send, and to whom?</summary>
+            <div class="answer"><p>Nothing until you choose Allow. Then your resume's text, with your name and contact details taken out, goes to OpenAI for the review, along with a job description when you ask how well you fit it. The <a href="/privacy">privacy policy</a> lists exactly what's sent.</p></div>
+          </details>
+          <details>
             <summary>What if it gets an application wrong?</summary>
             <div class="answer"><p>Fix it in the app: rename the company, change the status, add a deadline, move an email to the right application, or delete it. Emails it isn't sure about are flagged for you to check. Your changes are kept, even through a full re-scan of your inbox.</p></div>
           </details>
@@ -309,7 +274,7 @@
     <!-- Sign up (SIGNUP=open), or request an invite. The server marks which (see markSignup). -->
     <section id="join">
       <div class="wrap">
-        <div class="cta-card join join-open open-only" data-reveal>
+        <div class="cta-card glow-card join join-open open-only" data-reveal>
           <h2>Start tracking in a minute.</h2>
           <p>Sign up with your Google account. nuj then asks for read-only access to Gmail, and your applications fill in on their own.</p>
           <div class="join-foot">
@@ -320,7 +285,7 @@
           </div>
           <p class="join-fine">Free. Disconnect Gmail or delete your account any time from Settings. <a href="/privacy">Privacy</a></p>
         </div>
-        <div class="cta-card join invite-only" data-reveal>
+        <div class="cta-card glow-card join invite-only" data-reveal>
           <h2>nuj is invite-only for now.</h2>
           <p>Tell us a little about your search and we'll email you an invite. Already have one? <a href="/auth/google">Sign in with Google</a>.</p>
 

@@ -18,28 +18,50 @@ const revealer = new IntersectionObserver(entries => {
 }, { rootMargin: '0px 0px 15% 0px', threshold: 0 });
 document.querySelectorAll('[data-reveal]').forEach(el => revealer.observe(el));
 
-// The product shot starts tipped back and flattens as the page scrolls, tied 1:1 to scroll.
+// The product shot starts tipped back in its frame and flattens as the page scrolls, tied 1:1 to
+// scroll, while the words above drift up a little (after Aceternity's Container Scroll Animation).
 const frame = document.querySelector('.frame');
+const heroCopy = document.querySelector('.hero-copy');
 if (frame && !reduceMotion) {
   let raf = 0;
   const tilt = () => {
     raf = 0;
-    const p = Math.min(1, Math.max(0, scrollY / (innerHeight * .55)));
-    frame.style.setProperty('--tilt', `${(1 - p) * 14}deg`);
-    frame.style.setProperty('--lift', String(.94 + .06 * p));
+    const p = Math.min(1, Math.max(0, scrollY / (innerHeight * .6)));
+    frame.style.setProperty('--tilt', `${(1 - p) * 20}deg`);
+    frame.style.setProperty('--lift', String(1.04 - .04 * p));
+    heroCopy?.style.setProperty('--rise', `${-p * 60}px`);
   };
   addEventListener('scroll', () => { raf ||= requestAnimationFrame(tilt); }, { passive: true });
   tilt();
 }
 
-// Cards: a soft light follows the pointer.
-document.querySelectorAll('.spot').forEach(card => {
-  card.addEventListener('pointermove', e => {
-    const r = card.getBoundingClientRect();
-    card.style.setProperty('--mx', `${e.clientX - r.left}px`);
-    card.style.setProperty('--my', `${e.clientY - r.top}px`);
-  });
-});
+// Cards: the edge nearest the pointer lights up, and the light glides round as the pointer moves
+// (after Aceternity's Glowing Effect). Within 64px of a card counts as near it. The angle always
+// turns the short way round, so the light never spins all the way back.
+const glowCards = [...document.querySelectorAll('.glow-card')];
+if (glowCards.length && matchMedia('(hover: hover)').matches) {
+  const PROXIMITY = 64;
+  let pointer = null, raf = 0;
+  const follow = () => {
+    raf = 0;
+    if (!pointer) return;
+    for (const card of glowCards) {
+      const r = card.getBoundingClientRect();
+      const near = pointer.x > r.left - PROXIMITY && pointer.x < r.right + PROXIMITY &&
+        pointer.y > r.top - PROXIMITY && pointer.y < r.bottom + PROXIMITY;
+      card.style.setProperty('--active', near ? '1' : '0');
+      if (!near) continue;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const target = Math.atan2(pointer.y - cy, pointer.x - cx) * 180 / Math.PI + 90;
+      const current = Number(card.dataset.angle || target);
+      const next = current + ((((target - current) % 360) + 540) % 360) - 180;
+      card.dataset.angle = String(next);
+      card.style.setProperty('--start', String(next));
+    }
+  };
+  document.addEventListener('pointermove', e => { pointer = { x: e.clientX, y: e.clientY }; raf ||= requestAnimationFrame(follow); }, { passive: true });
+  addEventListener('scroll', () => { raf ||= requestAnimationFrame(follow); }, { passive: true });
+}
 
 // Live demo: each email is read, classified, and moves its application along.
 const demo = document.querySelector('.demo');
@@ -162,60 +184,6 @@ if (joinForm) {
   });
 }
 
-// "Updates itself": a new sync entry springs in at the top every few seconds and the rest slide
-// down. A vanilla port of 21st.dev's Animated List (Magic UI), with the same critically damped feel.
-const log = document.querySelector('.log');
-if (log && !reduceMotion) runLog(log);
-
-function runLog(log) {
-  const events = [
-    ['Lumen Labs moved to Interview', 'Interview', 'var(--interview)'],
-    ['Synced · no changes', '0', 'var(--muted)'],
-    ['Halcyon moved to Rejected', 'Rejected', 'var(--rejected)'],
-    ['Synced · 3 new updates', '+3', 'var(--text)'],
-    ['Lumen Labs moved to Offer', 'Offer', 'var(--offer)'],
-    ['Northwind moved to Assessment', 'Assessment', 'var(--oa)'],
-  ];
-  let minutes = 9 * 60 + 41; // the newest entry already shown; inbox checks are 5 minutes apart
-  let next = 0;
-  let visible = false;
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(log);
-
-  setInterval(() => {
-    if (!visible || document.hidden) return;
-    const [text, tag, color] = events[next++ % events.length];
-    minutes = (minutes + 5) % (24 * 60);
-    const li = document.createElement('li');
-    const time = document.createElement('time');
-    time.textContent = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-    const b = document.createElement('b');
-    b.textContent = tag;
-    b.style.color = color;
-    const msg = document.createElement('span');
-    msg.className = 'msg';
-    msg.textContent = text;
-    li.append(time, msg, b);
-
-    // Slide each row from where it is on screen right now, so a new entry arriving mid-slide
-    // never makes the list jump.
-    const rows = [...log.children];
-    const before = rows.map(r => r.getBoundingClientRect().top);
-    rows.forEach(r => r.classList.remove('fresh'));
-    li.classList.add('fresh');
-    log.prepend(li);
-    const spring = { duration: 550, easing: 'cubic-bezier(.16, 1, .3, 1)' };
-    rows.forEach((r, i) => {
-      const dy = before[i] - r.getBoundingClientRect().top;
-      r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], spring);
-    });
-    li.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], spring);
-    while (log.children.length > 4) log.lastElementChild.remove();
-  }, 2600);
-}
-
-// "How it works": light runs from each hiring platform into nuj, then out to a stage in that
-// stage's colour. A vanilla port of 21st.dev's Animated Beam (Magic UI): every curve gets a faint
-// track, and a short gradient band slides along it.
 const beams = document.querySelector('.beams');
 if (beams) drawBeams(beams);
 
