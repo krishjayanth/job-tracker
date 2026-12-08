@@ -761,7 +761,6 @@ function renderActions() {
       return y.a.lastActivity.localeCompare(x.a.lastActivity);
     });
   $('#action-count').textContent = items.length || '';
-  $('#action-list').classList.toggle('no-logos', !items.some(({ a }) => a.logo));
   $('#action-list').innerHTML = items.length
     ? items.map(({ a, act }) => {
       // Warm when it's due within a day.
@@ -1017,7 +1016,6 @@ function renderTable() {
   const prev = seen;
   seen = new Map(state.applications.map(a => [a.id, a.lastActivity]));
 
-  $('#rows').classList.toggle('no-logos', !rows.some(a => a.logo));
   $('#rows').innerHTML = rows.map(a => {
     const last = latestEvent(a);
     const fresh = prev && prev.get(a.id) !== a.lastActivity;

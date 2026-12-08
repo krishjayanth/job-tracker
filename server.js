@@ -16,7 +16,7 @@ import { initSecrets } from './src/secrets.js';
 import { canBlockDomain, senderDomain } from './src/jobcheck.js';
 import { addReport, listReports, openCount, setReportStatus, deleteReport, deleteReportsBy } from './src/reports.js';
 import { getUser, knownUser, allUsers, userIds, releaseIdleUsers, deleteUser, joinDates, LOCAL_ID, DEMO_ID } from './src/users.js';
-import { logoDomain, logoFor, knownMissing } from './src/logos.js';
+import { logoDomain, logoFor, knownMissing, findSites } from './src/logos.js';
 import { recordError, listErrors, openErrorCount, setErrorStatus, deleteError, flushErrors } from './src/errors.js';
 import { accountSummary, attentionFor, noteSeen } from './src/accounts.js';
 import { buildDemoAccounts, buildDemoErrors, buildDemoFeedback, buildDemoResumes } from './src/demo.js';
@@ -263,6 +263,15 @@ app.get('/api/state', async (req, res) => {
   const reports = canSeeReports(user) ? { open: await openCount(), requests: await pendingCount(), errors: await openErrorCount(), feedback: await unreadCount() } : null;
   const db = user.store.db;
   const versions = await listVersions(user.id);
+  // Companies with no logo yet get their site looked up by name in the background; open
+  // pages fetch the tracker again when one turns up. Not for the demo's made-up companies.
+  if (!DEMO) {
+    const userId = user.id;
+    // Only what the lookup needs, so the tracker itself isn't held while it runs.
+    const companies = db.applications.map(a => ({ company: a.company, url: a.url, events: a.events.map(e => ({ from: e.from, manual: e.manual })) }));
+    findSites(companies).then(found => found && broadcast(userId))
+      .catch(err => recordError('logos', err, { userId, level: 'warning' }));
+  }
   res.json({
     applications: db.applications.map(a => ({
       ...a,
@@ -271,7 +280,7 @@ app.get('/api/state', async (req, res) => {
       resumeVersion: versionFor(a, versions, db.timeZone)?.id ?? null,
       // How far a re-scan of just this application's emails has got, while one runs.
       rescanProgress: user.mailbox.appProgress?.get(a.id) ?? null,
-      // The company's own site, for its logo (see src/logos.js); none once we know it has no icon.
+      // The company's site, for its logo (see src/logos.js); none once we know it has no icon.
       logo: (site => site && !knownMissing(site) ? site : null)(logoDomain(a)),
       // The sender domain you could block from each email (none for Gmail, hiring software...).
       events: a.events.map(e => e.from && canBlockDomain(senderDomain(e.from)) ? { ...e, blockable: senderDomain(e.from) } : e),
