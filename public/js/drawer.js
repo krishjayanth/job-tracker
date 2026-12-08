@@ -132,6 +132,8 @@ function refreshDrawer() {
   syncDrawerFields(a);
   if ($('#drawer .filer:not([hidden])')) return;
   $('#drawer .drawer-head').innerHTML = drawerHeadHtml(a);
+  $('#drawer .hero-slot').innerHTML = stageHeroHtml(a);
+  fitDatesToStage(a);
   $('#drawer .review-slot').innerHTML = reviewHtml(a) + quietNoteHtml(a);
   $('#drawer .timeline').innerHTML = timelineHtml(a);
   showRescanProgress(a.rescanProgress);
@@ -212,12 +214,90 @@ function drawerHeadHtml(a) {
     </div>
     <div class="drawer-meta">
       ${statusSelect(a, 'title="Change the status"')}
-      ${dueChip(a.deadline)}
-      ${interviewChip(a)}
       <span>Applied ${shortDate(a.appliedAt)}</span>
       ${a.jobId ? `<span class="num">ID ${esc(a.jobId)}</span>` : ''}
       ${isWebLink(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${icon('link')}Job posting</a>` : ''}
     </div>`;
+}
+
+// The top of the panel is about where the application stands, so it looks different at
+// each stage: when you applied while you wait, the deadline for an assessment, the day and
+// time of an interview (never a deadline), the offer, or how it closed.
+const dayCount = n => `${n} ${n === 1 ? 'day' : 'days'}`;
+const daysBetween = (from, to) => Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / DAY_MS));
+const daysSince = iso => daysBetween(iso, new Date().toISOString());
+const longDay = iso => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const lastOf = (a, stage) => a.events.filter(e => e.stage === stage).at(-1);
+function untilText(iso) {
+  const at = new Date(iso), today = new Date();
+  if (at.toDateString() === today.toDateString()) return 'Today';
+  if (new Date(today.getTime() + DAY_MS).toDateString() === at.toDateString()) return 'Tomorrow';
+  return `In ${dayCount(Math.ceil((at.setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / DAY_MS))}`;
+}
+const heroBtn = (attrs, label, iconName) => `<button class="btn btn-sm" type="button" ${attrs}>${iconName ? icon(iconName) : ''}${label}</button>`;
+
+function stageHeroHtml(a) {
+  const hero = (kicker, main, sub, actions = '') => `
+    <div class="stage-hero" data-stage="${a.status}">
+      <div class="hero-kicker"><i></i>${kicker}</div>
+      <div class="hero-main">${main}</div>
+      ${sub ? `<div class="hero-sub">${sub}</div>` : ''}
+      ${actions ? `<div class="hero-actions">${actions}</div>` : ''}
+    </div>`;
+  const posting = isWebLink(a.url) ? `<a class="btn btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener">${icon('link')}Job posting</a>` : '';
+  switch (a.status) {
+    case 'oa': {
+      if (!a.deadline) return hero('Assessment to complete', 'No deadline',
+        "None was found in the emails. If there is one, add it so it shows on your calendar.", heroBtn('data-hero-field="deadline"', 'Add a deadline', 'clock'));
+      const d = dueInfo(a.deadline);
+      const time = dueTime(a.deadline);
+      return hero('Assessment to complete', `<span class="due-${d.level}">${esc(d.text)}</span>`,
+        `${longDay(a.deadline)}${time ? `, ${time}` : ', end of the day'}`,
+        heroBtn('data-hero-done', 'Mark done', 'check') + posting);
+    }
+    case 'interview': {
+      const at = a.interviewAt;
+      if (!at) return hero('Interview', 'Not booked yet',
+        'Add the day and time once it’s set, so it goes on your calendar.', heroBtn('data-hero-field="interview"', 'Add date and time', 'calendar'));
+      if (Date.parse(at) < Date.now()) return hero('Interview', `Done ${shortDate(at)}`,
+        `Waiting to hear back · ${dayCount(daysSince(at))} since`, heroBtn('data-hero-field="interview"', 'Add the next round', 'calendar'));
+      return hero(`Interview · ${untilText(at)}`,
+        `${esc(new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}<span class="hero-time">${esc(clockTime(at))}</span>`,
+        esc(longDay(at)),
+        `<a class="btn btn-sm" href="${esc(googleLink({ kind: 'interview', a, at }))}" target="_blank" rel="noopener">${icon('calendar')}Add to Google</a>`
+        + heroBtn('data-hero-field="interview"', 'Change'));
+    }
+    case 'offer': {
+      const got = lastOf(a, 'offer');
+      const reply = a.deadline ? dueInfo(a.deadline) : null;
+      return hero('Offer', 'You got an offer',
+        `${got ? `${shortDate(got.date)} · ` : ''}${reply ? `<span class="due-${reply.level}">Reply by ${esc(shortDate(a.deadline))}${dueTime(a.deadline) ? `, ${esc(dueTime(a.deadline))}` : ''}</span>` : `${dayCount(daysBetween(a.appliedAt, got?.date || a.lastActivity))} after you applied`}`);
+    }
+    case 'rejected':
+    case 'withdrawn': {
+      const end = lastOf(a, a.status) || a.events.at(-1);
+      const reached = ['offer', 'interview', 'oa'].find(s => a.events.some(e => e.stage === s));
+      return hero('Closed', a.status === 'rejected' ? 'Not moving forward' : 'You withdrew',
+        `${shortDate(end.date)} · ${reached ? `got as far as ${STAGE_LABEL[reached].toLowerCase()}` : `${dayCount(daysBetween(a.appliedAt, end.date))} after you applied`}`);
+    }
+    default: {
+      const n = daysSince(a.appliedAt);
+      return hero('Waiting to hear back', n ? `${dayCount(n)}` : 'Applied today',
+        `${n ? 'since you applied, ' : ''}${esc(longDay(a.appliedAt))}`, posting);
+    }
+  }
+}
+
+// Which dates make sense at this stage: an interview has a day and time but no deadline,
+// and a closed application has neither (unless one was set, so it can still be cleared).
+function fitDatesToStage(a) {
+  const closed = a.status === 'rejected' || a.status === 'withdrawn';
+  const deadline = $('#drawer #field-deadline');
+  const interview = $('#drawer #field-interview');
+  if (deadline) deadline.hidden = a.status === 'interview' || (closed && !a.manualDeadline);
+  if (interview) interview.hidden = closed && !a.interviewAt;
+  const drawer = $('#drawer');
+  drawer.dataset.stage = a.status;
 }
 
 // An interview still to come, with its day and time.
@@ -235,14 +315,14 @@ function detailFieldsHtml(a, isNew) {
       <div class="field wide"><label for="f-role">Role</label><input id="f-role" name="role" value="${esc(a.role)}" placeholder="e.g. Software Engineer Intern" autocomplete="off"></div>
       ${isNew ? `<div class="field"><label for="f-jobid">Job ID</label><input id="f-jobid" name="jobId" value="" placeholder="e.g. R-574294" autocomplete="off"></div>` : ''}
       <div class="field${isNew ? '' : ' wide'}"><label for="f-url">Job posting link</label><input id="f-url" name="url" type="url" value="${esc(a.url)}" placeholder="https://" autocomplete="off"></div>
-      ${isNew ? '' : `<div class="field wide"><label for="f-deadline">Deadline</label>
+      ${isNew ? '' : `<div class="field wide" id="field-deadline"><label for="f-deadline">${a.status === 'offer' ? 'Reply by' : 'Deadline'}</label>
         <div class="deadline-field">
           <input id="f-deadline" name="deadline" type="date" value="${a.deadline ? isoDate(a.deadline) : ''}" aria-describedby="deadline-note">
           <input id="f-deadline-time" name="deadlineTime" type="time" value="${a.deadline ? isoTime(a.deadline) : ''}" aria-label="Deadline time (optional)" title="Optional: leave empty for the end of the day">
           <span id="deadline-extra">${deadlineExtraHtml(a)}</span>
         </div>
         <p class="field-note" id="deadline-note">${DATE_HINTS.deadline}</p></div>
-      <div class="field wide"><label for="f-interview">Interview</label>
+      <div class="field wide" id="field-interview"><label for="f-interview">Interview</label>
         <div class="deadline-field">
           <input id="f-interview" name="interview" type="date" value="${a.interviewAt ? isoDate(a.interviewAt) : ''}" aria-describedby="interview-note">
           <input id="f-interview-time" name="interviewTime" type="time" value="${a.interviewAt ? isoTime(a.interviewAt) : ''}" aria-label="Interview time">
@@ -302,6 +382,7 @@ function openNewDrawer() {
   openId = null;
   lastFocus = document.activeElement;
   const a = { company: '', role: '', jobId: '', url: '', notes: '', status: 'applied' };
+  delete $('#drawer').dataset.stage;
   $('#drawer').innerHTML = `
     <div class="drawer-head">
       <div class="drawer-title">
@@ -352,6 +433,7 @@ function openDrawer(app) {
   $('#drawer').innerHTML = `
     <div class="drawer-head">${drawerHeadHtml(a)}</div>
     <div class="drawer-body">
+      <div class="hero-slot">${stageHeroHtml(a)}</div>
       <div class="review-slot">${reviewHtml(a)}${quietNoteHtml(a)}</div>
       <section>
         <div class="section-row">
@@ -532,6 +614,19 @@ function openDrawer(app) {
     undoToast(`Deleted ${a.company}`, undo, a.id);
   };
 
+  // The summary at the top: "Mark done" is the one beside the deadline box, and the other
+  // buttons take you to the date they're about.
+  $('#drawer .hero-slot').addEventListener('click', e => {
+    if (e.target.closest('[data-hero-done]')) return $('#deadline-done')?.click();
+    const which = e.target.closest('[data-hero-field]')?.dataset.heroField;
+    if (!which) return;
+    const field = $(`#field-${which}`);
+    field.hidden = false;
+    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $(`#f-${which}`).focus({ preventScroll: true });
+  });
+
+  fitDatesToStage(a);
   showRescanProgress(a.rescanProgress);
   showDrawer($('#drawer [data-close]'));
 }
@@ -542,7 +637,9 @@ function showDrawer(focusEl) {
   drawer.classList.add('open');
   drawer.setAttribute('aria-hidden', 'false');
   setBehindDrawer(true);
-  focusEl?.focus();
+  // The panel is still off screen as it slides in, so focusing would scroll its contents
+  // (or the page) sideways to reach the button.
+  focusEl?.focus({ preventScroll: true });
 }
 
 // While the panel is open, the page behind it can't be tabbed to or clicked.

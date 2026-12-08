@@ -91,7 +91,8 @@ test('re-scan keeps your edits: renames, notes and manual status changes come ba
 
 test('re-scan keeps an interview time you added', () => {
   const a = gmailApp({ company: 'Fabrikam', events: [['2026-09-01', 'applied'], ['2026-09-08', 'interview']] });
-  a.interviewAt = '2026-11-02T14:00:00.000Z';
+  a.manualInterview = { at: '2026-11-02T14:00:00.000Z', on: '2026-09-10T00:00:00.000Z' };
+  refresh(a);
   const snapshots = s.snapshotEdits();
   const emails = a.events.filter(e => e.messageId);
   s.db.applications.length = 0;
@@ -100,6 +101,33 @@ test('re-scan keeps an interview time you added', () => {
   refresh(rebuilt);
   assert.deepEqual(s.restoreEdits(snapshots), { restored: 1, kept: 0 });
   assert.equal(rebuilt.interviewAt, '2026-11-02T14:00:00.000Z');
+});
+
+test('an interview has a time from its email, and no deadline', () => {
+  const a = gmailApp({ company: 'Tailspin Toys', events: [['2026-09-01', 'applied'], ['2026-09-08', 'interview']] });
+  a.events[1].deadline = '2026-09-14T04:59:00.000Z'; // read before interviews stopped setting one
+  a.events[1].interviewAt = '2026-09-14T15:00:00.000Z';
+  refresh(a);
+  assert.equal(a.deadline, null);
+  assert.equal(a.interviewAt, '2026-09-14T15:00:00.000Z');
+});
+
+test('a time you set wins over earlier interview emails, and a later email wins again', () => {
+  const a = gmailApp({ company: 'Tailspin Toys', events: [['2026-09-01', 'applied'], ['2026-09-08', 'interview']] });
+  a.events[1].interviewAt = '2026-09-14T15:00:00.000Z';
+  a.manualInterview = { at: null, on: '2026-09-09T00:00:00.000Z' }; // cleared by hand
+  refresh(a);
+  assert.equal(a.interviewAt, null);
+  a.events.push({ ...a.events[1], id: 'later', date: '2026-09-20T00:00:00.000Z', interviewAt: '2026-09-25T15:00:00.000Z' });
+  refresh(a);
+  assert.equal(a.interviewAt, '2026-09-25T15:00:00.000Z');
+});
+
+test('an interview time typed before emails could set one is kept', () => {
+  const db = { applications: [{ id: 'x', company: 'Fabrikam', events: [], interviewAt: '2026-11-02T14:00:00.000Z' }] };
+  const store = new Store('db_migrate', db);
+  refresh(store.db.applications[0]);
+  assert.equal(store.db.applications[0].interviewAt, '2026-11-02T14:00:00.000Z');
 });
 
 test('re-scan keeps the resume you picked, a pasted job description and its fit check', () => {

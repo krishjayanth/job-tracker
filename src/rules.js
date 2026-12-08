@@ -234,6 +234,45 @@ export function extractDeadline(text, emailDate, timeZone) {
   return '';
 }
 
+// ---- interview times ------------------------------------------------------------
+
+// An interview has a day and a time, not a deadline. The date can be written out
+// ("Monday, Dec 14, 2026") or in numbers ("12/14/2026"), with the time before or after it
+// in the same sentence ("at 2:00 PM CT on Dec 14").
+const ANY_MONTH_DATE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s*(\d{4}))?/i;
+const ANY_NUMERIC_DATE = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/;
+const CLOCK = new RegExp(String.raw`\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?(?:\s*\(?(${ZONE_PATTERN})\b)?`, 'i');
+// "Book a time by Dec 10" is a deadline for picking a slot, not when the interview is.
+const BEFORE_DATE_CUE = /\b(by|before|until|no later than|deadline|expires?|due)\s*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s*)?$/i;
+// Quoted replies start with "On Mon, Dec 7, 2026 at 10:41 AM, Sam wrote:"; that's when an
+// email was sent, not the interview.
+const QUOTE_HEADER = /\bwrote:|^\s*(?:sent|date):/i;
+
+// Returns the interview's ISO time, or '' when the email doesn't give both a day and a
+// time. Read in timeZone (yours), unless the time names its own zone.
+export function extractInterviewTime(text, emailDate, timeZone) {
+  const base = new Date(emailDate);
+  const sentOn = partsIn(base, timeZone);
+  const sentences = text.slice(0, 5000).split(/(?<=[!?])\s+|(?<=[a-z0-9)]{2}\.)\s+(?=[A-Z])|\n+/);
+  for (const s of sentences) {
+    if (QUOTE_HEADER.test(s)) continue;
+    let date = null, m;
+    if ((m = s.match(ANY_MONTH_DATE)) && !BEFORE_DATE_CUE.test(s.slice(0, m.index))) {
+      date = { year: m[3] ? Number(m[3]) : null, month: MONTHS[m[1].toLowerCase()], day: Number(m[2]) };
+    } else if ((m = s.match(ANY_NUMERIC_DATE)) && !BEFORE_DATE_CUE.test(s.slice(0, m.index))) {
+      date = { year: m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : null, month: Number(m[1]) - 1, day: Number(m[2]) };
+    }
+    const t = date && s.replace(m[0], ' ').match(CLOCK);
+    if (!t || date.month > 11 || date.day < 1 || date.day > 31) continue;
+    const at = year => zonedTime({ ...date, year, hour: Number(t[1]) % 12 + (t[3].toLowerCase() === 'p' ? 12 : 0), minute: Number(t[2] || 0) },
+      zoneFromWord(t[4]) || timeZone);
+    let when = at(date.year ?? sentOn.year);
+    if (date.year == null && when < base - 2 * DAY) when = at(sentOn.year + 1); // "Jan 5" seen in December
+    if (!isNaN(when) && when > base - 12 * 3_600_000 && when - base < 90 * DAY) return when.toISOString();
+  }
+  return '';
+}
+
 // ---- company name resolution ------------------------------------------------
 
 // Short codes some companies send from (mostly Workday tenants: fmr@myworkday.com)

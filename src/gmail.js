@@ -358,9 +358,9 @@ export class Mailbox {
       const progress = this.appProgress.get(app.id);
       if (progress) { progress.done++; this.onProgress(); }
       if (!result) { notJob++; continue; }
-      const before = JSON.stringify([e.stage, e.deadline, e.summary]);
+      const before = JSON.stringify([e.stage, e.deadline, e.interviewAt, e.summary]);
       e.stage = result.stage;
-      for (const key of ['deadline', 'summary', 'reasoning']) {
+      for (const key of ['deadline', 'interviewAt', 'summary', 'reasoning']) {
         if (result[key]) e[key] = result[key]; else delete e[key];
       }
       // Which application it belongs to was settled when you confirmed it.
@@ -368,7 +368,7 @@ export class Mailbox {
       if (review.length) e.review = review; else delete e.review;
       if (!app.edited?.role && !app.role && result.role) app.role = result.role;
       if (!app.edited?.jobId && !app.jobId && result.jobId) app.jobId = result.jobId;
-      if (JSON.stringify([e.stage, e.deadline, e.summary]) !== before) changed++;
+      if (JSON.stringify([e.stage, e.deadline, e.interviewAt, e.summary]) !== before) changed++;
     }
     refresh(app);
     this.user.store.save();
@@ -497,6 +497,7 @@ export class Mailbox {
           id: newId(), date: email.date, stage: result.stage, subject: email.subject,
           from: email.from, snippet: msg.snippet, messageId: msg.id, threadId: msg.threadId, jobId,
           ...(result.deadline && { deadline: result.deadline }),
+          ...(result.interviewAt && { interviewAt: result.interviewAt }),
           ...(result.summary && { summary: result.summary }),
           ...(result.reasoning && { reasoning: result.reasoning }),
           ...(review.length && { review }),

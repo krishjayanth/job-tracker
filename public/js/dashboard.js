@@ -890,7 +890,9 @@ document.fonts?.ready.then(() => moveTabIndicator({ instant: true }));
 // reduced motion is on.
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function withTransition(update) {
-  if (!document.startViewTransition || reduceMotion.matches) return update();
+  // Rows and the top bar are named for the transition, and named parts are drawn above
+  // everything else while it runs, the details panel included: with it open, no animation.
+  if (!document.startViewTransition || reduceMotion.matches || $('#drawer').classList.contains('open')) return update();
   const root = document.documentElement;
   root.classList.add('vt');
   document.startViewTransition(update).finished.finally(() => root.classList.remove('vt'));

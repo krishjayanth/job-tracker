@@ -1,4 +1,4 @@
-import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, rejectionWords, carriesNews, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
+import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, extractInterviewTime, rejectionWords, carriesNews, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
 import { classifyWithGroq, isJobEmailWithGroq, MODEL } from './groq.js';
 import { jobSignal, senderAddress, courtesyNote } from './jobcheck.js';
 import { recordError } from './errors.js';
@@ -133,6 +133,11 @@ export async function classify(email, { groq = null, self = null, onKeyRejected,
     if (result.company === UNKNOWN) result.review.push({ about: 'application', text: "Couldn't tell which company this email is from." });
     if (result.stage === 'rejected' || result.stage === 'withdrawn') {
       result.deadline = '';
+    } else if (result.stage === 'interview') {
+      // An interview has a day and a time, not a deadline: a date in the email is when it is.
+      result.deadline = '';
+      result.interviewAt = extractInterviewTime(`${email.subject}
+${email.body}`, email.date, timeZone);
     } else {
       // The rules find dates written out in the email; the model also works out "within 5 days".
       result.deadline = extractDeadline(`${email.subject}\n${email.body}`, email.date, timeZone) || result.deadline || '';

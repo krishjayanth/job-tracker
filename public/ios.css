@@ -351,8 +351,10 @@ a { color: var(--accent); }
   background: var(--glass-sheen), rgba(255, 255, 255, .008);
 }
 :root:not([data-theme="light"]) .drawer-body > * { background: rgba(255, 255, 255, .015); }
+/* Darker than the other glass: the panel is dense text over a busy page, and has to stay
+   readable where the blur doesn't happen (some browsers, screenshots, a view transition). */
 :root:not([data-theme="light"]) .drawer {
-  background: var(--glass-sheen), rgba(0, 0, 0, .22);
+  background: var(--glass-sheen), rgba(0, 0, 0, .6);
   -webkit-backdrop-filter: blur(24px) saturate(170%) brightness(.7); backdrop-filter: blur(24px) saturate(170%) brightness(.7);
 }
 
@@ -407,6 +409,8 @@ a { color: var(--accent); }
 
 /* The details panel's sections: the same lines, no boxes */
 :root[data-theme] .drawer-body > * { background: var(--glass-line) top / 100% 1px no-repeat; box-shadow: none; border-radius: 0; padding: 16px 0 0; }
+/* The stage summary sits right under the head, with no line between them. */
+.drawer-body > .hero-slot, :root[data-theme] .drawer-body > .hero-slot { background: none; box-shadow: none; padding: 0; }
 
 @media (max-width: 760px) {
   :root[data-theme] .summary .pipeline { row-gap: 20px; }

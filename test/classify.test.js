@@ -248,3 +248,13 @@ test('pipeline: hiring software thanking you for taking part is dropped before a
   const invite = { ...thanks, body: 'Thank you for participating in a HireVue Conversation. We would like to schedule a video interview with our team on Zoom next week.' };
   assert.equal((await classify(invite)).stage, 'interview');
 });
+
+test('pipeline: an interview email gives the interview time, not a deadline', async () => {
+  const email = { from: 'Tailspin Toys Recruiting <recruiting@tailspintoys.com>', subject: 'Interview confirmation: Tailspin Toys',
+    date: '2026-12-08T12:00:00.000Z',
+    body: 'Hi, your video interview on Zoom is scheduled for December 14 at 2:00 PM. Please reply by Dec 10 if you need to reschedule.' };
+  const read = await classify(email, { timeZone: 'America/New_York' });
+  assert.equal(read.stage, 'interview');
+  assert.equal(read.deadline, '');
+  assert.equal(read.interviewAt, '2026-12-14T19:00:00.000Z');
+});
