@@ -134,6 +134,39 @@ function refreshDrawer() {
   $('#drawer .drawer-head').innerHTML = drawerHeadHtml(a);
   $('#drawer .review-slot').innerHTML = reviewHtml(a) + quietNoteHtml(a);
   $('#drawer .timeline').innerHTML = timelineHtml(a);
+  showRescanProgress(a.rescanProgress);
+}
+
+// How far re-reading this application's emails has got ({ done, total }, or null when it
+// isn't running). Live updates bring the count, so a panel opened in another tab shows it
+// too. Only the bar's width changes while it runs, so it slides from one email to the next.
+function showRescanProgress(p) {
+  const bar = $('#rescan-progress');
+  const btn = $('#rescan-app');
+  if (!bar) return;
+  bar.hidden = !p;
+  if (btn) {
+    btn.disabled = Boolean(p);
+    btn.classList.toggle('spin', Boolean(p));
+    btn.querySelector('span').textContent = p ? 'Re-scanning…' : 'Re-scan emails';
+  }
+  const note = $('#rescan-note');
+  // The running count is ours to clear; a result ("Re-read 3 emails…") or an error stays.
+  const counting = note && !note.classList.contains('ok') && !note.classList.contains('err');
+  if (!p) {
+    if (counting) note.hidden = true;
+    return;
+  }
+  const total = p.total || 0;
+  bar.setAttribute('aria-valuemax', total);
+  bar.setAttribute('aria-valuenow', p.done);
+  bar.setAttribute('aria-valuetext', `${p.done} of ${total} ${total === 1 ? 'email' : 'emails'}`);
+  bar.firstElementChild.style.width = `${total ? (p.done / total) * 100 : 0}%`;
+  if (counting) {
+    note.hidden = false;
+    note.className = 'rescan-note';
+    note.textContent = `Reading ${total === 1 ? 'the email' : 'your emails'} again: ${p.done} of ${total} done…`;
+  }
 }
 
 // What the open panel's fields last saved or showed (set by openDrawer).
@@ -326,6 +359,7 @@ function openDrawer(app) {
           ${a.events.some(e => !e.manual && e.messageId) ? `<button class="btn btn-sm" id="rescan-app" type="button" title="Read this application's emails again, in case one was sorted wrong">${icon('refresh')}<span>Re-scan emails</span></button>` : ''}
         </div>
         <p id="rescan-note" class="rescan-note" role="status" hidden></p>
+        <div id="rescan-progress" class="progress-track rescan-progress" role="progressbar" aria-label="Emails re-read" aria-valuemin="0" hidden><span></span></div>
         <ul class="timeline">${timelineHtml(a)}</ul>
       </section>
       <section>
@@ -455,7 +489,8 @@ function openDrawer(app) {
     btn.classList.add('spin');
     btn.querySelector('span').textContent = 'Re-scanning…';
     const note = (text, tone = '') => { const el = $('#rescan-note'); if (!el) return; el.hidden = false; el.className = `rescan-note ${tone}`; el.textContent = text; };
-    note(`Reading ${n} ${n === 1 ? 'email' : 'emails'} again…`);
+    // Shown straight away; live updates move it on as each email is read.
+    showRescanProgress({ done: 0, total: n });
     try {
       const r = await api('POST', `/api/applications/${a.id}/rescan`);
       await load();
@@ -467,9 +502,14 @@ function openDrawer(app) {
         $('#rescan-note').textContent += ' A status you set by hand still wins; change it at the top if needed.';
       }
     } catch (err) {
-      btn.disabled = false;
-      btn.classList.remove('spin');
-      btn.querySelector('span').textContent = 'Re-scan emails';
+      if (openId !== a.id) return; // the panel moved on to something else meanwhile
+      showRescanProgress(null);
+      const now = $('#rescan-app'); // a live update may have redrawn the panel
+      if (now) {
+        now.disabled = false;
+        now.classList.remove('spin');
+        now.querySelector('span').textContent = 'Re-scan emails';
+      }
       note(err.message, 'err');
     }
   });
@@ -492,6 +532,7 @@ function openDrawer(app) {
     undoToast(`Deleted ${a.company}`, undo, a.id);
   };
 
+  showRescanProgress(a.rescanProgress);
   showDrawer($('#drawer [data-close]'));
 }
 

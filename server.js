@@ -268,6 +268,8 @@ app.get('/api/state', async (req, res) => {
       path: stagePath(a, { ghostDays: GHOST_DAYS }),
       // The resume version it was sent with (see versionFor), for its panel.
       resumeVersion: versionFor(a, versions, db.timeZone)?.id ?? null,
+      // How far a re-scan of just this application's emails has got, while one runs.
+      rescanProgress: user.mailbox.appProgress?.get(a.id) ?? null,
       // The sender domain you could block from each email (none for Gmail, hiring software...).
       events: a.events.map(e => e.from && canBlockDomain(senderDomain(e.from)) ? { ...e, blockable: senderDomain(e.from) } : e),
     })),
@@ -1122,6 +1124,7 @@ app.post('/api/applications/:id/rescan', async (req, res) => {
   if (DEMO) return res.status(400).json({ error: 'Re-scan reads Gmail, so it is off in demo mode' });
   if (!user.mailbox.connected()) return res.status(400).json({ error: 'Connect Gmail first' });
   if (user.mailbox.isRescanning()) return res.status(409).json({ error: 'A full re-scan is running. This application is included' });
+  if (user.mailbox.isRescanningApplication(a.id)) return res.status(409).json({ error: "This application's emails are already being re-scanned" });
   if (!a.events.some(e => !e.manual && e.messageId)) return res.status(400).json({ error: 'This application has no Gmail emails to re-read' });
   try {
     const result = await user.mailbox.rescanApplication(a);
