@@ -39,15 +39,21 @@ let seen = null; // id -> lastActivity, to highlight rows that change live
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// A company's logo, when it wrote from its own site and that site has an icon (see
-// src/logos.js); otherwise the slot stays empty. The slot keeps names lined up in a list
-// that has some logos, and takes no room in one that has none (.no-logos).
+// A company's logo (see src/logos.js), or its first letter when it has none yet, so every
+// company has a mark and names stay lined up.
+const initialOf = name => String(name || '').replace(/^(the)\s+/i, '').match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() || '?';
 function companyLogo(a, extra = '') {
-  const img = a.logo ? `<img class="co-logo" src="/api/logo/${encodeURIComponent(a.logo)}" alt="" loading="lazy" decoding="async">` : '';
-  return `<span class="co-slot ${extra}" aria-hidden="true">${img}</span>`;
+  const mark = a.logo
+    ? `<img class="co-logo" src="/api/logo/${encodeURIComponent(a.logo)}" alt="" loading="lazy" decoding="async">`
+    : `<span class="co-initial">${esc(initialOf(a.company))}</span>`;
+  return `<span class="co-slot ${extra}" aria-hidden="true" data-initial="${esc(initialOf(a.company))}">${mark}</span>`;
 }
-// A logo that turns out not to exist leaves its slot empty rather than a broken image.
-document.addEventListener('error', e => { if (e.target.classList?.contains('co-logo')) e.target.remove(); }, true);
+// A logo that turns out not to load gives way to the letter rather than a broken image.
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!img.classList?.contains('co-logo')) return;
+  img.outerHTML = `<span class="co-initial">${esc(img.parentElement?.dataset.initial || '?')}</span>`;
+}, true);
 const decoder = document.createElement('textarea');
 const decode = s => { decoder.innerHTML = s ?? ''; return decoder.value; }; // Gmail snippets arrive HTML-escaped
 // Only http(s) links become clickable: anything else (javascript:, data:) would run in the page.

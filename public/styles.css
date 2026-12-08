@@ -703,18 +703,23 @@ table.apps { width: 100%; border-collapse: collapse; }
 
 /* A company's logo (companyLogo() in core.js). Icons are drawn for light pages, so each sits
    on a small white plate in both themes; a ring keeps the plate's edge on a light page and it's
-   dimmed a touch on a dark one so it doesn't glare. An empty slot keeps names lined up. */
+   dimmed a touch on a dark one so it doesn't glare. Without one, the company's first letter
+   sits on a quiet tile the same size. */
 .co-slot { flex: none; width: 28px; height: 28px; }
-.no-logos .co-slot { width: 0; margin: 0 !important; }
 .co-logo {
   display: block; width: 100%; height: 100%; padding: 5px; border-radius: 8px; object-fit: contain;
   background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .25);
 }
 [data-theme="light"] .co-logo { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
 :root:not([data-theme="light"]) .co-logo { filter: brightness(.94); }
+.co-initial {
+  display: grid; place-items: center; width: 100%; height: 100%; border-radius: 8px;
+  background: var(--fill-2, var(--surface-2)); box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 1;
+}
 .co-slot-lg { width: 40px; height: 40px; }
 .co-slot-lg .co-logo { padding: 7px; border-radius: 11px; }
-.co-slot-lg:empty { display: none; }
+.co-slot-lg .co-initial { border-radius: 11px; font-size: 18px; }
 .action-item .co-slot { margin: 1px 12px 0 0; }
 .action-item .action-side { margin-left: 12px; }
 .company .co-slot { margin-right: 11px; }
@@ -2029,8 +2034,8 @@ p.nudge { margin: 0 0 14px; }
 .drawer-foot .meta-link { white-space: nowrap; }
 
 /* ---- the details panel at each stage -------------------------------------------------
-   The stage's colour lights the top of the panel, and the summary under the head says
-   what matters at that stage in large type (see stageHeroHtml). */
+   The summary under the head says what matters at that stage in large type, with the
+   stage's colour only on its label and figures (see stageHeroHtml). */
 .drawer { --stage-c: var(--accent); }
 .drawer[data-stage="applied"] { --stage-c: var(--applied); }
 .drawer[data-stage="oa"] { --stage-c: var(--oa); }
@@ -2038,13 +2043,6 @@ p.nudge { margin: 0 0 14px; }
 .drawer[data-stage="offer"] { --stage-c: var(--offer); }
 .drawer[data-stage="rejected"] { --stage-c: var(--rejected); }
 .drawer[data-stage="withdrawn"] { --stage-c: var(--withdrawn); }
-.drawer::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 260px; z-index: -1; pointer-events: none;
-  background: radial-gradient(110% 100% at 0 0, color-mix(in srgb, var(--stage-c) 18%, transparent), transparent 72%);
-  opacity: 0; transition: opacity .3s ease;
-}
-.drawer[data-stage]::before { opacity: 1; }
-.drawer[data-stage="rejected"]::before, .drawer[data-stage="withdrawn"]::before { opacity: .45; }
 
 .stage-hero { display: grid; gap: 4px; }
 .hero-kicker { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: color-mix(in srgb, var(--stage-c) 78%, var(--text)); }
