@@ -24,6 +24,15 @@ const withoutConditions = text => text.split(/(?<=[.!?])\s+|\n+/).filter(s => !C
 const REJECTED = RULES.find(([name]) => name === 'rejected')[1];
 const INTERVIEW = RULES.find(([name]) => name === 'interview')[1];
 
+// Whether an email says anything a thank-you note wouldn't: a rejection, withdrawal, offer
+// or interview invite, read straight from the wording (not the sender, which for HireVue
+// would turn an interview into an assessment).
+export function carriesNews({ subject = '', body = '' }) {
+  const text = `${subject}\n${body}`;
+  return RULES.some(([name, re]) => ['rejected', 'withdrawn', 'offer', 'interview'].includes(name) &&
+    re.test(name === 'rejected' ? withoutConditions(text) : text));
+}
+
 // The words that make an email read as a rejection, or '' if none do.
 export function rejectionWords({ subject = '', body = '' }) {
   return withoutConditions(`${subject}\n${body}`).match(REJECTED)?.[0] ?? '';

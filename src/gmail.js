@@ -170,6 +170,7 @@ export class Mailbox {
     this.client = null;
     this.syncing = null;
     this.progress = null; // { mode: 'sync' | 'rescan', done, total } while working
+    this.appProgress = new Map(); // application id -> { done, total } while its emails are re-read
     this.stopped = false;
     this.onProgress = () => {};
   }
@@ -254,7 +255,7 @@ export class Mailbox {
 
   // Reading Gmail right now (a sync, a re-scan, or one application's emails again).
   busy() {
-    return Boolean(this.syncing || this.progress || this.appRescans);
+    return Boolean(this.syncing || this.progress || this.appProgress.size);
   }
 
   isRescanning() {
@@ -323,13 +324,20 @@ export class Mailbox {
   // Re-read one application's emails with the current classifier and update how each
   // was read (stage, deadline, summary). Emails stay on this application; your status
   // changes, notes and "yes, it's this one" answers are kept.
+  // Its progress ({ done, total }) shows on the application's panel while it runs.
   async rescanApplication(app) {
-    this.appRescans = (this.appRescans || 0) + 1;
+    const total = app.events.filter(e => !e.manual && e.messageId).length;
+    this.appProgress.set(app.id, { done: 0, total });
+    this.onProgress();
     try {
       return await this.rescanOne(app);
     } finally {
-      this.appRescans--;
+      this.appProgress.delete(app.id);
     }
+  }
+
+  isRescanningApplication(id) {
+    return this.appProgress.has(id);
   }
 
   async rescanOne(app) {
@@ -346,6 +354,9 @@ export class Mailbox {
         date: new Date(Number(msg.internalDate)).toISOString(),
         body: bodyText(msg.payload),
       }, this.readingOptions());
+      // Counted once it's read, like a full re-scan. Few emails, so each one is told.
+      const progress = this.appProgress.get(app.id);
+      if (progress) { progress.done++; this.onProgress(); }
       if (!result) { notJob++; continue; }
       const before = JSON.stringify([e.stage, e.deadline, e.summary]);
       e.stage = result.stage;
@@ -435,10 +446,6 @@ export class Mailbox {
       let added = 0;
       for (const id of batch) {
         if (this.stopped) throw new Stopped();
-        if (this.progress) {
-          this.progress.done++;
-          if (this.progress.done % 5 === 0) this.onProgress();
-        }
         const { data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' }));
         await sleep(REQUEST_GAP_MS);
         const email = {
@@ -452,6 +459,12 @@ export class Mailbox {
           : await classify(email, this.readingOptions());
         // Saved per message so an interrupted sync resumes where it left off.
         db.processed[msg.id] = true;
+        // Counted once it's read, not when it starts, so the page's "312 of 840 emails"
+        // never runs ahead of what's actually done.
+        if (this.progress) {
+          this.progress.done++;
+          if (this.progress.done % 5 === 0) this.onProgress();
+        }
         if (!result) {
           store.save();
           continue;

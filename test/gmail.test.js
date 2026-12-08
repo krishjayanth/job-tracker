@@ -1,6 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { initStorage, getKv, setKv, Store, refresh, newId } from '../src/store.js';
+import { google } from 'googleapis';
 import { Mailbox, plainSyncError } from '../src/gmail.js';
 
 before(() => initStorage({ inMemory: true }));
@@ -151,4 +152,90 @@ test('a rejected access token is refreshed and the request tried again', async (
   assert.deepEqual(res.data, { ok: true });
   assert.deepEqual(seen, ['Bearer cut-off', 'Bearer fresh']);
   assert.equal(mailbox.token.access_token, 'fresh', 'the new token is kept for next time');
+});
+
+// The dashboard's re-scan bar reads mailbox.progress through /api/state: it has to count
+// emails as they're read (never ahead of them), tell open tabs as it goes, and be gone once
+// the re-scan finishes or fails so the bar goes away.
+function stubGmail(ids, { failOn, onGet = () => {} } = {}) {
+  const real = google.gmail;
+  google.gmail = () => ({
+    users: {
+      messages: {
+        list: async () => ({ data: { messages: ids.map(id => ({ id })) } }),
+        get: async ({ id }) => {
+          onGet(id);
+          if (id === failOn) throw new Error('Network down');
+          return { data: {
+            id, threadId: `t-${id}`, snippet: '', internalDate: String(Date.parse('2026-09-10T00:00:00Z')),
+            payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'Acme Careers <jobs@acme.example>' }, { name: 'Subject', value: 'Thank you for applying to Acme' }],
+              body: { data: Buffer.from('Thank you for applying to the Intern role at Acme. We will review your application.').toString('base64url') } },
+          } };
+        },
+      },
+    },
+  });
+  return { restore: () => { google.gmail = real; } };
+}
+
+test('a re-scan counts each email once it is read and clears its progress when done', async () => {
+  const { mailbox } = await mailboxFor('progress', tracker());
+  mailbox.getClient = () => null;
+  const counts = [];
+  const stub = stubGmail(['m3', 'm2', 'm1'], { onGet: () => counts.push({ ...mailbox.progress }) });
+  let told = 0;
+  mailbox.onProgress = () => { told++; };
+  try {
+    const job = mailbox.rescan();
+    assert.equal(mailbox.isRescanning(), true, 'the page can tell a re-scan is running straight away');
+    await job;
+  } finally { stub.restore(); }
+  // Before reading each of the three: 0, 1 and 2 done so far, out of 3.
+  assert.deepEqual(counts, [0, 1, 2].map(done => ({ mode: 'rescan', done, total: 3 })));
+  assert.ok(told >= 2, 'open tabs are told when it starts and once the total is known');
+  assert.equal(mailbox.progress, null);
+  assert.equal(mailbox.isRescanning(), false);
+});
+
+test("a re-scan that fails clears its progress so the page doesn't show it running", async () => {
+  const { mailbox, store } = await mailboxFor('progress-fails', tracker());
+  mailbox.getClient = () => null;
+  const stub = stubGmail(['m3', 'm2', 'm1'], { failOn: 'm2' });
+  try {
+    await assert.rejects(mailbox.rescan(), /Network down/);
+  } finally { stub.restore(); }
+  assert.equal(mailbox.progress, null);
+  assert.equal(mailbox.isRescanning(), false);
+  assert.ok(store.db.lastSyncError, 'why it failed stays on show instead');
+});
+
+// Re-reading one application's emails shows a bar on its panel: the count goes up as each
+// email is read, the account counts as busy meanwhile, and it's gone when it's done or fails.
+test("re-scanning one application counts its emails as they're read, then clears", async () => {
+  const db = tracker();
+  db.applications[0].events.push({ id: 'e4', date: '2026-09-08T00:00:00.000Z', stage: 'oa', subject: 'Your assessment', messageId: 'm4', threadId: 't1' });
+  const { mailbox, store } = await mailboxFor('app-progress', db);
+  mailbox.getClient = () => null;
+  const app = store.db.applications.find(a => a.id === 'g1');
+  const counts = [];
+  let told = 0;
+  mailbox.onProgress = () => { told++; };
+  const stub = stubGmail([], { onGet: () => counts.push({ ...mailbox.appProgress.get('g1') }) });
+  try {
+    const job = mailbox.rescanApplication(app);
+    assert.equal(mailbox.isRescanningApplication('g1'), true);
+    assert.equal(mailbox.busy(), true, "the account isn't let go while it runs");
+    const r = await job;
+    assert.equal(r.emails, 2);
+  } finally { stub.restore(); }
+  assert.deepEqual(counts, [{ done: 0, total: 2 }, { done: 1, total: 2 }]);
+  assert.ok(told >= 3, 'open tabs are told when it starts and after each email');
+  assert.equal(mailbox.isRescanningApplication('g1'), false);
+  assert.equal(mailbox.busy(), false);
+
+  const failing = stubGmail([], { failOn: 'm1' });
+  try {
+    await assert.rejects(mailbox.rescanApplication(app), /Network down/);
+  } finally { failing.restore(); }
+  assert.equal(mailbox.isRescanningApplication('g1'), false);
 });

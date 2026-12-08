@@ -49,6 +49,14 @@ const NON_JOB_WORDS = /\b(lease|leasing|apartments?|tenants?|rental|renters?|lan
 
 const count = (re, text) => (text.match(re) || []).length;
 
+// A thank-you for taking part, or a survey about how it went. Hiring software sends these
+// after a HireVue conversation or the like; they say nothing new about the application.
+// Only a candidate: the caller checks the email doesn't also carry news (a rejection
+// often opens with "thank you for participating").
+const COURTESY = /\bthank(s| you) for (participating|taking part) in (a |an |the |your |our )?([\w-]+ ){0,3}(conversation|interview|session|event)\b|\b(take|complete|fill out) (our|a|this|the) ([\w-]+ ){0,3}survey\b|\b(rate|tell us about|share) (your|how your) ([\w-]+ ){0,2}(experience|conversation|interview)\b/i;
+
+export const courtesyNote = ({ subject = '', body = '' }) => COURTESY.test(`${subject}\n${body.slice(0, 2500)}`);
+
 // verdict: 'job' (clearly about a job), 'not_job' (clearly another kind of
 // application), or 'unsure'. `why` says which words decided it, for the review note.
 export function jobSignal({ from = '', subject = '', body = '' }) {

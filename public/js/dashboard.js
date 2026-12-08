@@ -99,26 +99,48 @@ function drawBanners() {
 }
 
 // The first sync and full re-scans can take minutes, so they get a card on the page
-// with how far along they are; everyday syncs stay a line in the top bar.
+// with how far along they are; everyday syncs stay a line in the top bar. The card is
+// built once and then only its numbers change, so the bar glides from one count to the
+// next instead of being redrawn, and a screen reader isn't read the whole card again on
+// every live update. It goes away when the re-scan finishes or fails (progress is null).
 function renderProgress() {
   const g = state.gmail;
   const p = g.progress;
   const el = $('#sync-progress');
   const big = p && (p.mode === 'rescan' || !g.lastSync);
   el.hidden = !big;
-  if (!big) return;
-  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  if (!big) { el.replaceChildren(); return; }
+  if (!el.firstChild) {
+    el.innerHTML = `
+      <div class="sync-progress-head">
+        <strong class="sync-progress-title"></strong>
+        <span class="num sync-progress-count"></span>
+      </div>
+      <div class="progress-track" role="progressbar" aria-label="Emails read" aria-valuemin="0"><span></span></div>
+      <p class="sync-progress-note"></p>`;
+  }
+  const title = p.mode === 'rescan' ? 'Re-scanning your emails' : 'Reading your inbox for the first time';
+  const count = p.total ? `${p.done} of ${p.total} emails · ${Math.floor((p.done / p.total) * 100)}%` : 'Finding your application emails…';
   const found = state.applications.length;
-  el.innerHTML = `
-    <div class="sync-progress-head">
-      <strong>${p.mode === 'rescan' ? 'Re-scanning your emails' : 'Reading your inbox for the first time'}</strong>
-      <span class="num">${p.total ? `${p.done} of ${p.total} emails` : 'Finding application emails…'}</span>
-    </div>
-    <div class="progress-track" role="progressbar" aria-label="Emails read" aria-valuemin="0" aria-valuemax="${p.total || 0}" aria-valuenow="${p.done}">
-      <span style="width:${p.total ? pct : 4}%"></span>
-    </div>
-    <p>${found ? `${found} ${found === 1 ? 'application' : 'applications'} found so far. They appear below as they're found.` : "Applications appear below as they're found."}
-      You can leave this page; it carries on.</p>`;
+  const note = `${found ? `${found} ${found === 1 ? 'application' : 'applications'} found so far. They appear below as they're found.` : "Applications appear below as they're found."} You can leave this page; it carries on.`;
+  // Only touched when they change. The count isn't a live region here: the top bar's status
+  // line already says it, and reading it out twice every update would be noise.
+  const set = (sel, text) => { const n = el.querySelector(sel); if (n.textContent !== text) n.textContent = text; };
+  set('.sync-progress-title', title);
+  set('.sync-progress-count', count);
+  set('.sync-progress-note', note);
+  const track = el.querySelector('.progress-track');
+  // Until Gmail says how many there are, the bar shows it's working rather than a made-up amount.
+  track.classList.toggle('counting', !p.total);
+  if (p.total) {
+    track.setAttribute('aria-valuemax', p.total);
+    track.setAttribute('aria-valuenow', p.done);
+    track.setAttribute('aria-valuetext', `${p.done} of ${p.total} emails`);
+  } else {
+    for (const a of ['aria-valuemax', 'aria-valuenow']) track.removeAttribute(a);
+    track.setAttribute('aria-valuetext', 'Finding your application emails');
+  }
+  track.firstElementChild.style.width = p.total ? `${(p.done / p.total) * 100}%` : '';
 }
 
 // Settings: Gmail, AI sorting, ignored senders, help and account in one place.

@@ -57,6 +57,8 @@ test('the state has the demo applications, each with its chart path', async () =
   assert.equal(status, 200);
   assert.ok(body.applications.length >= 30);
   assert.ok(body.applications.every(a => Array.isArray(a.path) && a.path[0] === 'applied'));
+  // No application's emails are being re-read, so no panel shows a progress bar.
+  assert.ok(body.applications.every(a => a.rescanProgress === null));
 });
 
 test('adding an application checks what it was sent', async () => {
