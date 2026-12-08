@@ -237,3 +237,14 @@ test('merge: a live conversation booked through HireVue is an interview, whateve
   assert.equal(read({ stage: 'interview' }).stage, 'interview');
   assert.equal(read({ stage: 'oa' }).stage, 'interview');
 });
+
+test('pipeline: hiring software thanking you for taking part is dropped before any AI call', async () => {
+  const thanks = { from: 'Fourth Coffee <noreply@hirevue.com>', subject: 'Thank you for participating in a HireVue Conversation',
+    date: '2026-12-08T12:00:00.000Z', body: 'Thank you for participating in a HireVue Conversation with Fourth Coffee. Tell us about your experience in a short survey.' };
+  const groq = fakeGroq({ gate: true, read: { ...fullRead, stage: 'applied', company: 'Fourth Coffee' } });
+  assert.equal(await classify(thanks, { groq }), null);
+  assert.deepEqual(groq.calls, []);
+  // The same opening with news in it still counts.
+  const invite = { ...thanks, body: 'Thank you for participating in a HireVue Conversation. We would like to schedule a video interview with our team on Zoom next week.' };
+  assert.equal((await classify(invite)).stage, 'interview');
+});

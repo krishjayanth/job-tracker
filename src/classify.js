@@ -1,6 +1,6 @@
-import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, rejectionWords, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
+import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, rejectionWords, carriesNews, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
 import { classifyWithGroq, isJobEmailWithGroq, MODEL } from './groq.js';
-import { jobSignal, senderAddress } from './jobcheck.js';
+import { jobSignal, senderAddress, courtesyNote } from './jobcheck.js';
 import { recordError } from './errors.js';
 import { endOfDayIn } from './zones.js';
 
@@ -98,6 +98,9 @@ export async function classify(email, { groq = null, self = null, onKeyRejected,
   if (self && senderAddress(email.from) === self.trim().toLowerCase()) return null;
   const signal = jobSignal(email);
   if (signal.verdict === 'not_job') return null;
+  // "Thanks for using HireVue, how did it go?" would otherwise be filed (hiring software
+  // only sends job emails), adding nothing to the application but a stray step.
+  if (courtesyNote(email) && !carriesNews(email)) return null;
   let result;
   let gateSaidJob = false;
   if (groq) {
