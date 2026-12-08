@@ -1,0 +1,422 @@
+/* ------------------------------------------------------------------ iOS look
+   Loaded after styles.css and only overrides it. iOS's structure and type (the system font,
+   large titles, grouped sections, a segmented control, a tab bar on phones) on a pure black
+   page, with Liquid Glass for everything that floats: the top bar's controls, the sidebar,
+   the phone tab bar, the sticky table head and the details panel. One blue marks the main
+   action and the current selection. Colour belongs to the stages, which carry it in the chart and as one
+   small round dot wherever a status shows. Deleting this file (and its <link>) brings back
+   the old look exactly.
+
+   The font is Space Grotesk (Google Fonts, as Geist was). The icons stay Lucide: SF Symbols
+   can't be served from a website (Apple licenses them for its own devices). */
+
+:root {
+  color-scheme: dark;
+  /* One neutral ramp: iOS's dark greys */
+  --bg: #000000;
+  --side-bg: #1c1c1e;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --surface-hover: #2c2c2e;
+  --border: rgba(255, 255, 255, .1);
+  --border-strong: rgba(255, 255, 255, .16);
+  --line: rgba(255, 255, 255, .08);
+  /* Three text roles */
+  --text: #ffffff;
+  --text-2: rgba(235, 235, 245, .62);
+  --muted: rgba(235, 235, 245, .62);
+  --faint: rgba(235, 235, 245, .3);
+  --fill: rgba(118, 118, 128, .24);
+  --fill-2: rgba(120, 120, 128, .36);
+  /* The one accent. On dark the main button is off-white (black text), and blue marks the
+     selection, links and focus. */
+  --accent: #409cff;
+  --accent-hover: #66b0ff;
+  --accent-soft: rgba(64, 156, 255, .16);
+  --accent-text: #000000;
+  --primary-bg: #f2f2f7;
+  --primary-hover: #ffffff;
+  --primary-text: #000000;
+  --danger: #ff6961;
+  --danger-soft: rgba(255, 105, 97, .14);
+  --on-danger: #000000;
+  --focus: 0 0 0 3px rgba(64, 156, 255, .45);
+  --focus-border: #409cff;
+
+  /* Stages in iOS's system colours: the only rich colour on the page */
+  --applied: #5e5ce6;
+  --oa: #64d2ff;
+  --interview: #ff9f0a;
+  --offer: #30d158;
+  --rejected: #ff453a;
+  --withdrawn: #8e8e93;
+  --no_response: #636366;
+  --in_progress: #e5e5ea;
+
+  /* Liquid Glass: a tint, a strong blur, light along the top edge and a soft shadow */
+  /* Clear black glass: a thin black tint and a light blur, so what's behind stays readable,
+     with bright edges (light along the top, a faint rim all round, a glint at the bottom)
+     and a diagonal sheen so the pane itself is visible even over pure black. */
+  --glass: rgba(0, 0, 0, .28);
+  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .02) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .04));
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .34), inset 0 0 0 1px rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(255, 255, 255, .08), inset 0 0 24px rgba(255, 255, 255, .03);
+  --glass-shadow: 0 16px 48px rgba(0, 0, 0, .7);
+  --glass-blur: blur(12px) saturate(170%) brightness(.85);
+
+  --nav-bg: var(--bg);
+  --radius: 20px;          /* panels */
+  --radius-card: 16px;     /* cards inside the page */
+  --radius-sm: 10px;       /* controls */
+  --sidebar-w: 264px;
+  --panel-shadow: none;
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, .5);
+  /* One curve: a spring with no overshoot, ~0.5s */
+  --ease: linear(0, .0328, .1157, .2272, .3478, .4642, .5694, .6603, .7362, .7982, .8478, .8868, .917, .9401, .9576, .9707, .9803, .9874, .9925, .9962, 1);
+  --sf: "Space Grotesk", system-ui, "Segoe UI", sans-serif;
+  --sf-display: "Space Grotesk", system-ui, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f2f7;
+  --side-bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f2f2f7;
+  --surface-hover: #f2f2f7;
+  --border: rgba(0, 0, 0, .1);
+  --border-strong: rgba(0, 0, 0, .16);
+  --line: rgba(0, 0, 0, .08);
+  --text: #000000;
+  --text-2: rgba(60, 60, 67, .72);
+  --muted: rgba(60, 60, 67, .72);
+  --faint: rgba(60, 60, 67, .3);
+  --fill: rgba(118, 118, 128, .12);
+  --fill-2: rgba(120, 120, 128, .2);
+  /* Darker than iOS's #007aff so white text on it reads (5.6:1). */
+  --accent: #0062cc;
+  --accent-hover: #0052ab;
+  --accent-soft: rgba(0, 98, 204, .1);
+  --accent-text: #ffffff;
+  --primary-bg: #0062cc;
+  --primary-hover: #0052ab;
+  --primary-text: #ffffff;
+  --danger: #d70015;
+  --danger-soft: rgba(215, 0, 21, .08);
+  --on-danger: #ffffff;
+  --focus: 0 0 0 3px rgba(0, 98, 204, .3);
+  --focus-border: #0062cc;
+
+  --applied: #5856d6;
+  --oa: #32ade6;
+  --interview: #ff9500;
+  --offer: #34c759;
+  --rejected: #ff3b30;
+  --withdrawn: #8e8e93;
+  --no_response: #aeaeb2;
+  --in_progress: #3a3a3c;
+
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, .12);
+
+  --glass: rgba(255, 255, 255, .6);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 45%);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(0, 0, 0, .06), inset 0 -1px 0 rgba(0, 0, 0, .03);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, .12);
+}
+
+/* ---- type: iOS's text sizes; hierarchy from size and colour, weights 400 to 600 ------ */
+body { font: 15px/1.35 var(--sf); font-feature-settings: normal; letter-spacing: 0; background: var(--bg); }
+h1, h2, h3 { font-family: var(--sf-display); }
+.summary h1 { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -.01em; }
+.panel-head h2 { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: 0; }
+.hint, .since, .summary-line, .p-sub { font-size: 14px; letter-spacing: 0; color: var(--muted); }
+.p-label { font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.p-value { font-family: var(--sf-display); font-size: 32px; font-weight: 600; letter-spacing: -.01em; }
+.icon { stroke-width: 1.75; }
+
+/* ---- top bar: a plain bar on the page background ------------------------------------- */
+.topbar { height: 64px; padding: 0 24px; background: var(--bg); border-bottom: 1px solid transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.topbar .btn { height: 36px; padding: 0 16px; font-size: 14px; }
+.cmdk-trigger { height: 36px; min-width: 240px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--muted); font-size: 14px; }
+.cmdk-trigger:hover { border-color: var(--border-strong); background: var(--surface); }
+/* The shortcut as a keycap */
+.cmdk-trigger kbd { margin-left: auto; padding: 0 6px; height: 20px; display: inline-grid; place-items: center; border-radius: 4px; border: 1px solid var(--border); box-shadow: inset 0 -1px 0 var(--border); background: var(--bg); font: 500 12px var(--mono); color: var(--muted); }
+.gmail-status { font-size: 12.5px; }
+
+/* ---- buttons: radius by size, one blue (or off-white) main button ------------------- */
+.btn { height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 500; transition: background-color .15s, border-color .15s, color .15s, transform .15s var(--ease); }
+.btn:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); }
+.btn-primary { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-text); }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--primary-text); }
+.btn-quiet { background: transparent; border-color: transparent; }
+.btn-sm { height: 28px; padding: 0 12px; font-size: 12.5px; border-radius: 8px; }
+.btn-danger { color: var(--danger); }
+.btn:active, .icon-btn:active { transform: scale(.98); }
+.icon-btn { border-radius: var(--radius-sm); color: var(--muted); }
+.icon-btn:hover { background: var(--fill); color: var(--text); }
+a { color: var(--accent); }
+
+/* ---- page: grouped sections on the grouped background ------------------------------- */
+.page { gap: 32px; padding-top: 8px; }
+.panel { border-top: 0; padding: 20px; background: var(--surface); border-radius: var(--radius); }
+.panel-head { margin-bottom: 12px; }
+.overview { grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; }
+@media (max-width: 1180px) { .overview { grid-template-columns: minmax(0, 1fr) 340px; } }
+@media (max-width: 1020px) { .overview { grid-template-columns: 1fr; } }
+
+/* The four numbers: compact cards above the chart */
+.pipeline { border-top: 0; gap: 12px; }
+.summary .pipeline li { padding: 16px 20px; border-left: 0; border-top: 0; background: var(--surface); border-radius: var(--radius-card); gap: 4px; }
+.pipeline li + li::before { display: none; }
+
+/* ---- the signature: one small round dot means a stage, everywhere ------------------- */
+.p-label i, .tab .dot, .chip .dot, .pill::before, .status-select::before { border-radius: 50%; width: 8px; height: 8px; }
+.p-label i.hollow { box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+/* ---- lists: hairline rows, a chevron per row ---------------------------------------- */
+.action-list { margin: 0; gap: 0; }
+.action-item { border-radius: 0; padding: 12px 4px; }
+.action-row + .action-row .action-item { box-shadow: inset 0 1px 0 var(--line); }
+.action-item .co { font-size: 15px; font-weight: 500; }
+.action-item .why { font-size: 13.5px; color: var(--muted); }
+.action-row.urgent .action-item, .action-row.urgent .action-item:hover { background: transparent; }
+/* A close deadline is red text, not a red capsule. */
+.action-item .due.urgent, .action-item .due.overdue { padding: 0; background: none; }
+
+.apps-sticky { background: var(--surface); margin: 0 -20px; padding: 4px 20px 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.apps thead { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.apps th { font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); }
+.apps td { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); padding-top: 12px; padding-bottom: 12px; font-size: 13.5px; }
+.apps tbody tr:last-child td { box-shadow: none; }
+.apps tbody tr:hover { background: var(--surface-hover); }
+.company { font-weight: 400; }
+.company .name { font-size: 15px; font-weight: 500; }
+/* A logo only where there is one: no empty gap in front of every other name. */
+.co-slot:empty { display: none; }
+/* The action list is a grid, so an empty slot keeps its column but takes no room. */
+.action-item .co-slot:empty { display: block; width: 0; margin: 0; }
+.company .co-slot { margin-right: 12px; }
+.no-logos .co-slot { margin: 0 !important; }
+/* Disclosure chevron at the end of each row */
+.apps tbody td:last-child { padding-right: 36px; position: relative; }
+.apps tbody td:last-child::after {
+  content: ""; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; margin-top: -4px;
+  border-top: 1.75px solid var(--faint); border-right: 1.75px solid var(--faint); transform: rotate(45deg);
+}
+.pick input { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--faint); background: transparent center / 12px no-repeat; transition: background-color .15s, border-color .15s; }
+.pick input:checked, .pick input:indeterminate { border-color: var(--accent); background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.pick input:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+
+/* Statuses are the dot and the word: no capsule. "Needs a check" is quiet text. */
+.pill { padding: 0; background: none; font-size: 13.5px; font-weight: 500; color: var(--text); }
+.check-chip { padding: 0; background: none; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--interview) 80%, var(--text)); }
+
+/* ---- status tabs: a segmented control ---------------------------------------------- */
+.stage-tabs#stage-tabs { gap: 0; padding: 2px; border-bottom: 0; border-radius: var(--radius-sm); background: var(--fill); width: max-content; max-width: 100%; }
+#stage-tabs .tab-indicator { display: none; }
+#stage-tabs .tab { height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 500; color: var(--text); transition: background-color .2s, box-shadow .2s; }
+#stage-tabs .tab:first-child { padding-left: 12px; }
+#stage-tabs .tab[aria-selected="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .08), inset 0 0 0 1px var(--border); }
+:root:not([data-theme="light"]) #stage-tabs .tab[aria-selected="true"] { background: #636366; box-shadow: none; }
+#stage-tabs .tab .n { color: var(--muted); font-size: 12px; }
+
+/* ---- search and fields: filled, borderless ------------------------------------------ */
+.search, .select-wrap { border: 0; border-radius: var(--radius-sm); background: var(--fill); height: 36px; }
+.search:hover, .select-wrap:hover { border: 0; }
+.search:focus-within { background: var(--fill); box-shadow: var(--focus); }
+.search input, .select-wrap select { font-size: 14px; }
+.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field input, .field select, .field textarea { min-width: 0; width: 100%; border: 0; border-radius: var(--radius-sm); background: var(--fill); font-size: 15px; padding: 8px 12px; }
+
+/* ---- sidebar: a plain raised column, iPad-like rows --------------------------------- */
+.shell { margin-left: calc(var(--sidebar-w) + 12px); }
+.sidebar {
+  inset: 12px auto 12px 12px; width: var(--sidebar-w); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 12px;
+  background: var(--side-bg); box-shadow: none;
+}
+.side-brand { margin-bottom: 8px; }
+.side-nav { gap: 4px; }
+.side-link { height: 36px; padding: 0 12px; font-size: 14px; font-weight: 400; color: var(--text); border-radius: var(--radius-sm); gap: 12px; }
+.side-link .icon { width: 18px; height: 18px; color: var(--muted); }
+.side-link:hover { background: var(--fill); color: var(--text); }
+.side-link[aria-current="page"] { background: var(--fill); color: var(--text); font-weight: 500; box-shadow: inset 0 0 0 1px var(--border); }
+.side-link[aria-current="page"] .icon { color: var(--accent); }
+.side-count { font-size: 12px; color: var(--muted); }
+/* A count that needs you: quiet red number, no badge */
+.side-badge { margin-left: auto; background: none; color: var(--danger); font-size: 12px; font-weight: 500; }
+
+/* ---- details panel: a raised sheet -------------------------------------------------- */
+.drawer {
+  top: 12px; right: 12px; bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+  background: var(--bg); box-shadow: var(--shadow-lg);
+  transform: translateX(calc(100% + 24px));
+  transition: transform .5s var(--ease), visibility 0s linear .5s;
+}
+.drawer.open { transition: transform .5s var(--ease); }
+.drawer-head { border-bottom: 0; }
+.drawer-title h2 { font-size: 24px; line-height: 30px; font-weight: 600; }
+.drawer-title .s { font-size: 14px; }
+.drawer-body > * { background: var(--surface); border-radius: var(--radius-card); padding: 16px; }
+.drawer-body > :empty { display: none; }
+.drawer-foot { border-top: 1px solid var(--line); background: transparent; }
+.scrim { background: rgba(0, 0, 0, .4); }
+
+.sheet, .flow-dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+
+/* ---- phones: a tab bar instead of the sidebar --------------------------------------- */
+@media (max-width: 900px) {
+  .shell { margin-left: 0; }
+  .sidebar.open { transform: none; }
+}
+@media (max-width: 760px) {
+  .nav-toggle { display: none !important; }
+  .sidebar, .sidebar.open {
+    inset: auto 12px max(12px, env(safe-area-inset-bottom)) 12px; width: auto; height: 60px; padding: 4px; z-index: 9;
+    flex-direction: row; transform: none; visibility: visible; transition: none; overflow: visible;
+    background: var(--side-bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+  }
+  .sidebar .side-brand, .sidebar .side-bottom, #reports-link, #developer-link, .side-count, .side-more { display: none !important; }
+  .side-nav { display: flex; width: 100%; gap: 4px; }
+  .side-link {
+    flex: 1; flex-direction: column; justify-content: center; gap: 4px; height: 52px; padding: 0 4px; border-radius: 16px;
+    font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
+  }
+  .side-link .icon { width: 18px; height: 18px; color: currentColor; }
+  .side-link[aria-current="page"] { background: var(--fill); color: var(--text); box-shadow: none; }
+  .side-link[aria-current="page"] .icon { color: var(--accent); }
+  .side-link .side-alert { position: absolute; top: 8px; right: calc(50% - 16px); }
+  .nav-scrim { display: none !important; }
+  .page { padding-bottom: 104px; }
+  .topbar { padding: 12px 16px; height: auto; }
+  .topbar .btn { width: 36px; padding: 0; justify-content: center; }
+  .cmdk-trigger { width: 36px; min-width: 0; padding: 0; justify-content: center; }
+  .cmdk-trigger kbd { display: none; }
+  .panel { padding: 16px; }
+  .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .apps-sticky { margin: 0 -16px; padding: 4px 16px 0; }
+  .apps tbody td:last-child { padding-right: 8px; }
+  .apps tbody td:last-child::after { display: none; }
+  .company .name { font-size: 15px; }
+  .company .name, .company .sub { max-width: 116px; }
+  .table-wrap { margin: 0 -12px; }
+  /* On a phone the details rise as a sheet from the bottom, with a grabber. */
+  .drawer { top: 48px; left: 0; right: 0; bottom: 0; width: 100%; border-radius: 20px 20px 0 0; transform: translateY(100%); }
+  .drawer.open { transform: none; }
+  .drawer-head { position: relative; padding-top: 24px; }
+  .drawer-head::before { content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--fill-2); }
+}
+
+/* ---- Liquid Glass: everything that floats over the page ----------------------------- */
+.topbar .btn:not(.btn-primary), .cmdk-trigger, .sidebar, .drawer, .apps-sticky, .apps thead {
+  background: var(--glass-sheen), var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+.topbar .btn:not(.btn-primary), .cmdk-trigger, .sidebar, .drawer { border-color: transparent; box-shadow: var(--glass-rim), var(--glass-shadow); }
+.topbar .btn:not(.btn-primary):hover, .cmdk-trigger:hover { background: var(--glass-sheen), var(--fill-2); border-color: transparent; }
+.topbar .btn-primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), var(--glass-shadow); }
+/* On dark, the page's own panels are slabs of the same clear black glass: nearly black,
+   with lit edges, so the whole page reads as glass on black. */
+:root:not([data-theme="light"]) .panel, :root:not([data-theme="light"]) .summary .pipeline li {
+  background: var(--glass-sheen), rgba(255, 255, 255, .025);
+  box-shadow: var(--glass-rim);
+}
+:root:not([data-theme="light"]) .apps-sticky, :root:not([data-theme="light"]) .apps thead { background: rgba(0, 0, 0, .4); }
+:root:not([data-theme="light"]) .drawer-body > * { background: rgba(255, 255, 255, .04); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 1px rgba(255, 255, 255, .07); }
+:root:not([data-theme="light"]) .drawer { background: var(--glass-sheen), rgba(0, 0, 0, .45); }
+/* The bar itself is just a fade, so the page scrolls up behind the glass controls. */
+.topbar { background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 70%, transparent) 60%, transparent); }
+.apps-sticky, .apps thead { background: color-mix(in srgb, var(--surface) 72%, transparent); }
+.drawer { box-shadow: var(--glass-rim), var(--shadow-lg); }
+.drawer-body > * { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.drawer-foot { border-top-color: rgba(255, 255, 255, .08); }
+@media (max-width: 760px) {
+  .sidebar, .sidebar.open { background: var(--glass-sheen), var(--glass); box-shadow: var(--glass-rim), var(--glass-shadow); border-color: transparent; }
+}
+/* Less transparency: solid surfaces, no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar .btn:not(.btn-primary), .cmdk-trigger, .sidebar, .sidebar.open, .drawer, .apps-sticky, .apps thead {
+    background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .drawer-body > * { background: var(--surface); }
+}
+
+/* ---- Almost clear glass (dark) ------------------------------------------------------
+   Panels are nearly invisible panes: no fill to speak of, only the lit edges and a faint
+   sheen. The floating parts keep a light blur so text over moving content stays readable. */
+:root:not([data-theme="light"]) {
+  --glass: rgba(0, 0, 0, .12);
+  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 35%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, .025));
+}
+:root:not([data-theme="light"]) .panel, :root:not([data-theme="light"]) .summary .pipeline li {
+  background: var(--glass-sheen), rgba(255, 255, 255, .008);
+}
+:root:not([data-theme="light"]) .drawer-body > * { background: rgba(255, 255, 255, .015); }
+:root:not([data-theme="light"]) .drawer {
+  background: var(--glass-sheen), rgba(0, 0, 0, .22);
+  -webkit-backdrop-filter: blur(24px) saturate(170%) brightness(.7); backdrop-filter: blur(24px) saturate(170%) brightness(.7);
+}
+
+/* The Applications head: one piece with the panel. It starts at the panel's top edge with
+   the panel's own corners, so there's no band above it, and it's clear glass (only a blur)
+   so it looks like the panel until rows scroll up under it. */
+.apps-panel .apps-sticky { top: 64px; margin-top: -20px; padding-top: 24px; border-radius: var(--radius) var(--radius) 0 0; }
+.apps thead { top: calc(64px + var(--apps-sticky-h, 0px)); }
+:root:not([data-theme="light"]) .apps-sticky, :root:not([data-theme="light"]) .apps thead {
+  background: rgba(0, 0, 0, .06);
+  -webkit-backdrop-filter: blur(20px) brightness(.6); backdrop-filter: blur(20px) brightness(.6);
+}
+@media (max-width: 760px) {
+  .apps-panel .apps-sticky { top: 60px; margin-top: -16px; padding-top: 20px; }
+  .apps thead { top: calc(60px + var(--apps-sticky-h, 0px)); }
+}
+
+/* ---- No cards: sections are divided by liquid glass lines ---------------------------
+   A glass line is a hairline that's brightest in the middle and fades out at both ends,
+   with a soft glow under it, like light caught along the edge of a pane of glass. */
+:root {
+  --glass-line: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .22) 18%, rgba(255, 255, 255, .42) 50%, rgba(255, 255, 255, .22) 82%, rgba(255, 255, 255, 0));
+  --glass-line-v: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .3) 30%, rgba(255, 255, 255, .3) 70%, rgba(255, 255, 255, 0));
+  --glass-glow: radial-gradient(50% 100% at 50% 0, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0));
+}
+:root[data-theme="light"] {
+  --glass-line: linear-gradient(90deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .1) 18%, rgba(0, 0, 0, .2) 50%, rgba(0, 0, 0, .1) 82%, rgba(0, 0, 0, 0));
+  --glass-line-v: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .14) 30%, rgba(0, 0, 0, .14) 70%, rgba(0, 0, 0, 0));
+  --glass-glow: radial-gradient(50% 100% at 50% 0, rgba(255, 255, 255, .9), rgba(255, 255, 255, 0));
+}
+:root[data-theme] .page .panel {
+  background: var(--glass-line) top / 100% 1px no-repeat, var(--glass-glow) top / 100% 28px no-repeat;
+  box-shadow: none; border-radius: 0; padding: 24px 0 0;
+}
+:root[data-theme] .page .apps-panel { padding-top: 0; background: none; }
+/* The head carries the line itself, so the blur under it can't dim it, and it stays as the
+   edge of the head when it sticks under the top bar. */
+:root[data-theme] .apps-panel .apps-sticky { margin: 0; padding: 24px 0 0; border-radius: 0; background: var(--glass-line) top / 100% 1px no-repeat, rgba(0, 0, 0, .06); }
+:root[data-theme="light"] .apps-panel .apps-sticky { background: var(--glass-line) top / 100% 1px no-repeat, color-mix(in srgb, var(--bg) 70%, transparent); }
+:root[data-theme="light"] .apps thead { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.page .table-wrap { margin: 0; }
+.overview { gap: 40px; }
+
+/* The four numbers: no tiles, a glass line above and between them */
+:root[data-theme] .summary .pipeline { background: var(--glass-line) top / 100% 1px no-repeat; padding-top: 20px; gap: 0; }
+:root[data-theme] .summary .pipeline li { background: none; box-shadow: none; border-radius: 0; padding: 0 24px; }
+:root[data-theme] .summary .pipeline li:first-child { padding-left: 0; }
+:root[data-theme] .summary .pipeline li + li::before {
+  display: block; content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; height: auto;
+  background: var(--glass-line-v); border: 0; transform: none;
+}
+
+/* The details panel's sections: the same lines, no boxes */
+:root[data-theme] .drawer-body > * { background: var(--glass-line) top / 100% 1px no-repeat; box-shadow: none; border-radius: 0; padding: 16px 0 0; }
+
+@media (max-width: 760px) {
+  :root[data-theme] .summary .pipeline { row-gap: 20px; }
+  :root[data-theme] .summary .pipeline li { padding: 0 16px; }
+  :root[data-theme] .summary .pipeline li:nth-child(odd) { padding-left: 0; }
+  :root[data-theme] .summary .pipeline li:nth-child(odd)::before { display: none; }
+  :root[data-theme] .summary .pipeline li:nth-child(n + 3) { padding-top: 20px; background: var(--glass-line) top / 100% 1px no-repeat; }
+  :root[data-theme] .summary .pipeline li:nth-child(4)::before { top: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer, .drawer.open { transition: opacity .2s ease, visibility 0s; }
+}

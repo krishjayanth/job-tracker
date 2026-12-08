@@ -28,7 +28,7 @@ const color = s => getComputedStyle(document.documentElement).getPropertyValue(`
 
 let state = { applications: [], gmail: {} };
 let filter = 'all';
-let flow = null; // a chart stage you clicked: only applications that went through it
+let flow = null; // a chart stage ("interview") or flow ("oa>interview") you clicked: only applications that went through it
 let month = 'all'; // 'YYYY-MM' of the date applied
 let query = '';
 let only = null; // { label, ids }: a group picked on Resume insights (a resume version, a kind of role, a skill)
@@ -39,16 +39,15 @@ let seen = null; // id -> lastActivity, to highlight rows that change live
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// A company's letter tile: its first letter on a soft colour picked from the name, so the same
-// company always gets the same tile and a long list is easier to scan. The colours are kept
-// low and varied so they never read as a status.
-function monogram(name, extra = '') {
-  const text = String(name || '').trim();
-  const letter = (text.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
-  let h = 0;
-  for (const ch of text.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return `<span class="co-tile ${extra}" style="--h:${h % 360}" aria-hidden="true">${esc(letter)}</span>`;
+// A company's logo, when it wrote from its own site and that site has an icon (see
+// src/logos.js); otherwise the slot stays empty. The slot keeps names lined up in a list
+// that has some logos, and takes no room in one that has none (.no-logos).
+function companyLogo(a, extra = '') {
+  const img = a.logo ? `<img class="co-logo" src="/api/logo/${encodeURIComponent(a.logo)}" alt="" loading="lazy" decoding="async">` : '';
+  return `<span class="co-slot ${extra}" aria-hidden="true">${img}</span>`;
 }
+// A logo that turns out not to exist leaves its slot empty rather than a broken image.
+document.addEventListener('error', e => { if (e.target.classList?.contains('co-logo')) e.target.remove(); }, true);
 const decoder = document.createElement('textarea');
 const decode = s => { decoder.innerHTML = s ?? ''; return decoder.value; }; // Gmail snippets arrive HTML-escaped
 // Only http(s) links become clickable: anything else (javascript:, data:) would run in the page.

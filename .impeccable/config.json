@@ -32,6 +32,15 @@
         ],
         "createdAt": "2026-12-05T18:45:41.005Z",
         "reason": "Agent decided: welcome.html has no background-clip itself; the hit is site.css's demo 'classify' shimmer (already an accepted exception for site.css), pulled in when the page is scanned"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "public/ios.css"
+        ],
+        "createdAt": "2026-12-08T18:30:44.525Z",
+        "reason": "Claude triage: L186 is the iOS disclosure chevron (8px box, two 2px borders rotated 45deg), not a card's side border"
       }
     ]
   }

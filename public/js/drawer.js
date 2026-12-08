@@ -203,7 +203,7 @@ function setExtra(sel, html) {
 function drawerHeadHtml(a) {
   return `
     <div class="drawer-title">
-      ${monogram(a.company, 'co-tile-lg')}
+      ${a.logo ? companyLogo(a, 'co-slot-lg') : ''}
       <div class="t">
         <h2 id="drawer-title">${esc(a.company)}</h2>
         <div class="s">${esc(a.role) || 'No role found'}</div>

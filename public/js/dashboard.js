@@ -460,7 +460,8 @@ function renderSankey() {
   // Drawn when you come back; a hidden chart has no width.
   if (view !== 'dashboard' || $('#view-dashboard').classList.contains('apps-only')) return;
   const apps = state.applications;
-  $('#flow-caption').textContent = apps.length ? `Click a stage to filter · “Ongoing” is still under way · no reply after ${state.ghostDays} days is “No response”` : '';
+  // The rules behind "Ongoing" and "No response" are in the larger view, so this line stays short.
+  $('#flow-caption').textContent = apps.length ? 'Click a stage or a flow to filter' : '';
   drawSankey($('#sankey'), apps, { large: false });
   if ($('#flow-dialog').open) drawSankey($('#sankey-large'), apps, { large: true });
 }
@@ -469,7 +470,7 @@ function openFlowDialog() {
   if (!state.applications.length) return;
   const dialog = $('#flow-dialog');
   $('#flow-dialog-caption').textContent =
-    `Click a stage to see those applications · no reply after ${state.ghostDays} days counts as “No response”`;
+    `Click a stage or a flow to see those applications · “Ongoing” is still under way · no reply after ${state.ghostDays} days counts as “No response”`;
   dialog.showModal();
   drawSankey($('#sankey-large'), state.applications, { large: true });
 }
@@ -542,8 +543,9 @@ function drawSankey(el, apps, { large }) {
   const link = svg.append('g').selectAll('path').data(graph.links).join('path')
     .attr('class', 'link')
     .attr('d', linkPath)
-    // Each flow fades from its stage's colour into the next one's, kept faint (CSS) so the
-    // stages stay the loudest thing; a flow you point at comes up to full strength.
+    // Flows are one quiet neutral (CSS), so the chart reads as shapes and the stages' colours
+    // stay on the bars. A flow you point at, or picked to filter by, shows its colours: it
+    // fades from its stage's colour into the next one's.
     .each((d, i) => {
       const id = `grad-${large ? 'l' : 's'}-${i}`;
       const g = defs.append('linearGradient').attr('id', id).attr('gradientUnits', 'userSpaceOnUse')
@@ -552,8 +554,13 @@ function drawSankey(el, apps, { large }) {
       g.append('stop').attr('offset', '100%').attr('stop-color', color(d.target.id));
       d.paint = `url(#${id})`;
     })
-    .attr('stroke', d => d.paint)
     .attr('stroke-width', strokeWidth);
+  // Click a flow to see the applications that made that step (Assessment → Interview).
+  link.attr('tabindex', 0)
+    .attr('role', 'button')
+    .attr('aria-label', d => `${STAGE_LABEL[d.source.id]} to ${STAGE_LABEL[d.target.id]}: ${d.value}. Show in table`)
+    .on('click', (e, d) => filterByNode(linkKey(d)))
+    .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); filterByNode(linkKey(d)); } });
 
   const total = apps.length;
   const node = svg.append('g').selectAll('g').data(graph.nodes).join('g').attr('class', 'node');
@@ -603,7 +610,9 @@ function drawSankey(el, apps, { large }) {
   const nodeFocus = d => [[...d.sourceLinks, ...d.targetLinks],
     [d, ...d.sourceLinks.map(l => l.target), ...d.targetLinks.map(l => l.source)]];
   const picked = graph.nodes.find(n => n.id === flow);
-  const rest = () => picked ? highlight(...nodeFocus(picked)) : highlight([], []);
+  const pickedLink = graph.links.find(l => linkKey(l) === flow);
+  const rest = () => picked ? highlight(...nodeFocus(picked))
+    : pickedLink ? highlight([pickedLink], [pickedLink.source, pickedLink.target]) : highlight([], []);
   rest();
   const focus = (onLinks, onNodes, html, event) => {
     highlight(onLinks, onNodes);
@@ -682,6 +691,7 @@ function drawSankey(el, apps, { large }) {
 
 // What a chart stage means as a filter: everything passed through Applied, so that one
 // clears it; the middle stages are "reached"; the end stages are where they ended up.
+// A flow ("oa>interview") is the applications whose path takes that step.
 const FLOW_LABEL = { oa: 'Reached assessment', interview: 'Reached interview', offer: 'Got an offer', in_progress: 'Ongoing', no_response: 'No response', rejected: 'Rejected', withdrawn: 'Withdrawn' };
 function filterByNode(id) {
   flow = id === 'applied' ? null : id;
@@ -751,13 +761,14 @@ function renderActions() {
       return y.a.lastActivity.localeCompare(x.a.lastActivity);
     });
   $('#action-count').textContent = items.length || '';
+  $('#action-list').classList.toggle('no-logos', !items.some(({ a }) => a.logo));
   $('#action-list').innerHTML = items.length
     ? items.map(({ a, act }) => {
       // Warm when it's due within a day.
       const tone = act.due && (act.due.level === 'urgent' || act.due.level === 'overdue') ? 'urgent' : '';
       return `
       <li class="action-row ${tone}" data-row="${a.id}"><div class="action-item" data-open="${a.id}" role="button" tabindex="0">
-        ${monogram(a.company)}
+        ${companyLogo(a)}
         <span class="what">
           <span class="co">${esc(a.company)}</span>
           <span class="why" style="display:block">${actionWhy(a, act)}${a.role ? ` · ${esc(a.role)}` : ''}</span>
@@ -810,7 +821,14 @@ const UNDO_SHOW_MS = 5000;
 
 // Everything except the stage tab: month, search and chart stage. Tab counts use it,
 // so a tab's number is how many you'd see by clicking it.
-const inView = a => inMonth(a) && matchesQuery(a) && (!flow || a.path.includes(flow)) && (!only || only.ids.has(a.id));
+// Went through the picked stage, or took the picked step from one stage straight to the next.
+function throughFlow(a) {
+  if (!flow) return true;
+  const [from, to] = flow.split('>');
+  if (!to) return a.path.includes(from);
+  return a.path.some((s, i) => s === from && a.path[i + 1] === to);
+}
+const inView = a => inMonth(a) && matchesQuery(a) && throughFlow(a) && (!only || only.ids.has(a.id));
 
 function renderTabs() {
   const counts = Object.fromEntries(TAB_ORDER.map(s => [s, 0]));
@@ -924,7 +942,12 @@ function renderFilterChips(shown, total) {
   const chips = [];
   if (query.trim()) chips.push(['query', `“${esc(query.trim())}”`]);
   if (only) chips.push(['only', esc(only.label)]);
-  if (flow) chips.push(['flow', `<i class="dot" style="--c:${color(flow)}"></i>${FLOW_LABEL[flow] || STAGE_LABEL[flow]}`]);
+  if (flow) {
+    const [from, to] = flow.split('>');
+    chips.push(['flow', to
+      ? `<i class="dot" style="--c:${color(to)}"></i>${STAGE_LABEL[from]} → ${STAGE_LABEL[to]}`
+      : `<i class="dot" style="--c:${color(from)}"></i>${FLOW_LABEL[from] || STAGE_LABEL[from]}`]);
+  }
   if (filter !== 'all') chips.push(['filter', `<i class="dot" style="--c:${color(filter)}"></i>${TAB_LABEL[filter]}`]);
   if (month !== 'all') chips.push(['month', monthLabel(month)]);
   $('#results-line').textContent = !total ? '' : chips.length ? `${shown} of ${total}` : `${total}`;
@@ -992,6 +1015,7 @@ function renderTable() {
   const prev = seen;
   seen = new Map(state.applications.map(a => [a.id, a.lastActivity]));
 
+  $('#rows').classList.toggle('no-logos', !rows.some(a => a.logo));
   $('#rows').innerHTML = rows.map(a => {
     const last = latestEvent(a);
     const fresh = prev && prev.get(a.id) !== a.lastActivity;
@@ -1000,7 +1024,7 @@ function renderTable() {
       <td class="col-pick"><label class="pick"><input type="checkbox" data-pick="${a.id}" aria-label="Select ${esc(a.company)}"${selected.has(a.id) ? ' checked' : ''}></label></td>
       <td>
         <div class="company">
-          ${monogram(a.company)}
+          ${companyLogo(a)}
           <div style="min-width:0"><div class="name">${hl(a.company)}</div><div class="sub">${hl(a.role)}</div>${a.needsReview ? `<span class="check-chip" title="An email here may be filed under the wrong application">Needs a check</span>` : ''}</div>
         </div>
       </td>

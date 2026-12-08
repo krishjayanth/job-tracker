@@ -8,8 +8,9 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="ios.css">
   <script>
     // Light, dark or the system's choice (Settings → Appearance), set before anything paints.
     (function () {
@@ -71,11 +72,10 @@
       <span class="logo-mark" role="img" aria-label="nuj"></span>
     </a>
     <nav class="side-nav">
-      <div class="side-label">Workspace</div>
       <a class="side-link" href="#/" data-view="dashboard"><svg class="icon"><use href="#i-dashboard"/></svg>Dashboard</a>
       <a class="side-link" href="#/applications" data-view="applications"><svg class="icon"><use href="#i-list"/></svg>Applications<span class="side-count num" id="side-count"></span></a>
       <a class="side-link" href="#/calendar" data-view="calendar"><svg class="icon"><use href="#i-calendar"/></svg>Calendar<span class="side-count num" id="cal-count" title="Deadlines and interviews in the next 7 days"></span></a>
-      <a class="side-link" href="#/resume" data-view="resume"><svg class="icon"><use href="#i-file"/></svg>Resume insights</a>
+      <a class="side-link" href="#/resume" data-view="resume"><svg class="icon"><use href="#i-file"/></svg><span>Resume<span class="side-more"> insights</span></span></a>
       <a class="side-link" href="#/reports" data-view="reports" id="reports-link" hidden><svg class="icon"><use href="#i-flag"/></svg>Reports<span class="side-badge num" id="reports-count"></span></a>
       <a class="side-link" href="#/developer" data-view="developer" id="developer-link" hidden><svg class="icon"><use href="#i-terminal"/></svg>Developer<span class="side-badge num" id="developer-count" title="Open errors and new feedback"></span></a>
       <a class="side-link" href="#/settings" data-view="settings"><svg class="icon"><use href="#i-sliders"/></svg>Settings<i class="dot err side-alert" id="settings-dot" title="Something in Settings needs you" hidden></i></a>
