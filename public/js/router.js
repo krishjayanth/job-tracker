@@ -12,7 +12,8 @@ let pageTransition = null;
 function route() {
   const id = location.hash.replace(/^#\/?/, '') || 'dashboard';
   const animate = shownId !== null && shownId !== id && document.startViewTransition
-    && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    && !document.getElementById('drawer').classList.contains('open'); // see withTransition
   shownId = id;
   if (!animate) return showPage(id);
   const root = document.documentElement;

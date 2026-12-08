@@ -128,7 +128,7 @@ export function buildDemoDb(now = Date.now()) {
   const interview = (company, inDays, hour, minute = 0) => {
     const d = new Date(now + inDays * DAY);
     d.setHours(hour, minute, 0, 0);
-    applications.find(a => a.company === company).interviewAt = d.toISOString();
+    applications.find(a => a.company === company).manualInterview = { at: d.toISOString(), on: new Date(now).toISOString() };
   };
   interview('Wide World Importers', 2, 14);
   interview('Datum Corporation', 5, 10, 30);

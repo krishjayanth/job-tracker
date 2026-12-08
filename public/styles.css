@@ -587,6 +587,9 @@ table.apps { width: 100%; border-collapse: collapse; }
 }
 .drawer.open { transform: none; visibility: visible; transition: transform .25s var(--ease); }
 .drawer-head { padding: 18px 20px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 14px; }
+/* One column no wider than the panel: a long role is cut short with an ellipsis instead of
+   widening the head, which pushed the close button off the edge and scrolled the panel sideways. */
+.drawer-head { grid-template-columns: minmax(0, 1fr); }
 .drawer-title { display: flex; align-items: center; gap: 12px; }
 .drawer-title .t { flex: 1; min-width: 0; }
 .drawer-title h2 { font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2024,3 +2027,41 @@ p.nudge { margin: 0 0 14px; }
 .merge-sheet .sheet-body { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }
 .merge-sheet select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .drawer-foot .meta-link { white-space: nowrap; }
+
+/* ---- the details panel at each stage -------------------------------------------------
+   The stage's colour lights the top of the panel, and the summary under the head says
+   what matters at that stage in large type (see stageHeroHtml). */
+.drawer { --stage-c: var(--accent); }
+.drawer[data-stage="applied"] { --stage-c: var(--applied); }
+.drawer[data-stage="oa"] { --stage-c: var(--oa); }
+.drawer[data-stage="interview"] { --stage-c: var(--interview); }
+.drawer[data-stage="offer"] { --stage-c: var(--offer); }
+.drawer[data-stage="rejected"] { --stage-c: var(--rejected); }
+.drawer[data-stage="withdrawn"] { --stage-c: var(--withdrawn); }
+.drawer::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 260px; z-index: -1; pointer-events: none;
+  background: radial-gradient(110% 100% at 0 0, color-mix(in srgb, var(--stage-c) 18%, transparent), transparent 72%);
+  opacity: 0; transition: opacity .3s ease;
+}
+.drawer[data-stage]::before { opacity: 1; }
+.drawer[data-stage="rejected"]::before, .drawer[data-stage="withdrawn"]::before { opacity: .45; }
+
+.stage-hero { display: grid; gap: 4px; }
+.hero-kicker { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: color-mix(in srgb, var(--stage-c) 78%, var(--text)); }
+.hero-kicker i { width: 8px; height: 8px; border-radius: 50%; background: var(--stage-c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-c) 22%, transparent); }
+.hero-main {
+  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+.hero-time { color: color-mix(in srgb, var(--stage-c) 82%, var(--text)); }
+.hero-sub { font-size: 13px; color: var(--muted); }
+.hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.stage-hero .due-urgent, .stage-hero .due-overdue { color: var(--danger); }
+.stage-hero .due-soon { color: color-mix(in srgb, var(--interview) 85%, var(--text)); }
+.stage-hero .due-missed { color: var(--muted); }
+.stage-hero[data-stage="rejected"] .hero-main, .stage-hero[data-stage="withdrawn"] .hero-main { color: var(--text-2); }
+.stage-hero[data-stage="offer"] .hero-main { color: color-mix(in srgb, var(--offer) 70%, var(--text)); }
+/* On a narrow phone the footer's three actions don't fit on one line: Delete moves under them. */
+@media (max-width: 420px) {
+  .drawer-foot { flex-wrap: wrap; row-gap: 6px; }
+}

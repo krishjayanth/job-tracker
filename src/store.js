@@ -260,6 +260,8 @@ export function refresh(app) {
   app.lastActivity = app.events.at(-1)?.date ?? app.createdAt;
   app.appliedAt = app.events[0]?.date ?? app.createdAt;
   app.deadline = activeDeadline(app);
+  app.manualInterview ??= null;
+  app.interviewAt = interviewTime(app);
   app.needsReview = app.events.some(e => e.review?.length && !e.reviewed);
   return app;
 }
@@ -277,16 +279,29 @@ export function typedDeadline(value, timeZone) {
 
 // The deadline that's still open: from the latest email that set one, unless a later
 // email arrived (usually "thanks for completing...") or you marked it done. A date you
-// typed in yourself wins over the emails.
+// typed in yourself wins over the emails. An interview has a time, not a deadline, so
+// there's none while it's at that stage, and interview emails never set one (older
+// ones read before that still carry a date, which is left out here).
 function activeDeadline(app) {
-  if (app.status === 'rejected' || app.status === 'withdrawn') return null;
+  if (['rejected', 'withdrawn', 'interview'].includes(app.status)) return null;
   let fromEmail = null;
   for (const e of app.events) {
-    if (e.deadline) fromEmail = e.deadline;
+    if (e.deadline && e.stage !== 'interview') fromEmail = e.deadline;
     else if (!e.manual) fromEmail = null;
   }
   const deadline = app.manualDeadline || fromEmail;
   return deadline && deadline !== app.deadlineDone ? deadline : null;
+}
+
+// When the interview is: the time in the latest interview email that gives one, unless
+// you set or cleared it by hand after that email came ({ at, on }: the time, or null for
+// "no interview", and when you changed it). A later email with a new time (the next
+// round, a reschedule) wins again.
+function interviewTime(app) {
+  const fromEmail = app.events.filter(e => e.interviewAt && !e.manual).at(-1);
+  const typed = app.manualInterview;
+  if (typed && (!fromEmail || fromEmail.date <= typed.on)) return typed.at;
+  return fromEmail?.interviewAt ?? null;
 }
 
 // ---- two applications at the same company ----------------------------------------
@@ -314,11 +329,19 @@ export function startsNewApplication(app, { date, stage }) {
   return daysBetween(last, date) > SILENT_GAP_DAYS;
 }
 
+// Interview times used to be only ones you typed, kept as interviewAt. Now that emails can
+// set it too (see interviewTime), one you typed lives in manualInterview.
+function keepTypedInterviews(db) {
+  for (const a of db.applications || []) {
+    if (a.manualInterview === undefined && a.interviewAt) a.manualInterview = { at: a.interviewAt, on: new Date().toISOString() };
+  }
+}
+
 // ---- re-scan support: keep what you changed by hand ---------------------------
 
 const userEdited = a =>
   a.events.some(e => e.manual) || a.renamed || a.notes || a.url || a.edited ||
-  a.manualDeadline || a.deadlineDone || a.notifiedDeadline || a.interviewAt || a.resumeId || a.posting;
+  a.manualDeadline || a.deadlineDone || a.notifiedDeadline || a.manualInterview || a.resumeId || a.posting;
 
 // One person's applications and sync bookkeeping, with everything that reads or
 // changes them. Nothing here can reach another person's data.
@@ -328,6 +351,7 @@ export class Store {
     this.db = db;
     this.db.ignored ??= {};
     this.db.assignments ??= {};
+    keepTypedInterviews(this.db);
     // token -> how things looked before an action (see checkpoint). Kept in the tracker
     // too (db.undo), so a restart (every deploy) doesn't take away an Undo just offered.
     this.undoable = new Map(Object.entries(this.db.undo || {}));
@@ -393,6 +417,7 @@ export class Store {
     Object.assign(this.db, structuredClone(value));
     this.db.ignored ??= {};
     this.db.assignments ??= {};
+    keepTypedInterviews(this.db);
     this.undoable = new Map(Object.entries(this.db.undo || {}));
   }
 
@@ -430,7 +455,7 @@ export class Store {
         for (const field of Object.keys(old.edited)) target[field] = old[field];
         target.edited = { ...target.edited, ...old.edited };
       }
-      for (const field of ['notes', 'url', 'manualDeadline', 'deadlineDone', 'notifiedDeadline', 'interviewAt', 'resumeId', 'posting', 'fit']) {
+      for (const field of ['notes', 'url', 'manualDeadline', 'deadlineDone', 'notifiedDeadline', 'manualInterview', 'resumeId', 'posting', 'fit']) {
         if (old[field]) target[field] = old[field];
       }
       const ids = new Set(target.events.map(e => e.id));
@@ -640,7 +665,7 @@ export class Store {
     const notes = [keep.notes];
     for (const o of others) {
       keep.events.push(...o.events);
-      for (const field of ['role', 'jobId', 'url', 'manualDeadline', 'interviewAt', 'resumeId']) {
+      for (const field of ['role', 'jobId', 'url', 'manualDeadline', 'manualInterview', 'resumeId']) {
         if (!keep[field] && o[field]) keep[field] = o[field];
       }
       // A Check fit answer belongs with the job description it was about.

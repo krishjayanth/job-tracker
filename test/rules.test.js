@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyWithRules, extractJobId, extractDeadline, resolveCompanyName, stripJobId } from '../src/rules.js';
+import { classifyWithRules, extractJobId, extractDeadline, extractInterviewTime, resolveCompanyName, stripJobId } from '../src/rules.js';
 
 const email = (subject, body = '', from = 'Recruiting <no-reply@us.greenhouse-mail.io>') => ({ from, subject, body });
 
@@ -152,4 +152,18 @@ test('extractDeadline: ignores the company\'s own promises and past dates', () =
   const sent = new Date(2026, 9, 1).toISOString();
   assert.equal(extractDeadline('We will get back to you within 5 days.', sent), '');
   assert.equal(extractDeadline('Please complete it by September 3.', sent), '');
+});
+
+test('extractInterviewTime: a day and a time, either order, in your zone or the one named', () => {
+  const sent = '2026-12-08T16:00:00.000Z', zone = 'America/Chicago';
+  assert.equal(extractInterviewTime('Your interview is scheduled for 12/14/2026 at 10:00 AM CT.', sent, zone), '2026-12-14T16:00:00.000Z');
+  assert.equal(extractInterviewTime('We look forward to meeting you on Monday, December 14 at 2:30 p.m. Thanks!', sent, zone), '2026-12-14T20:30:00.000Z');
+  assert.equal(extractInterviewTime('At 3pm on Jan 5 you will meet the team.', sent, zone), '2027-01-05T21:00:00.000Z');
+});
+
+test('extractInterviewTime: nothing without a time, for a booking deadline, or from a quoted reply', () => {
+  const sent = '2026-12-08T16:00:00.000Z', zone = 'America/Chicago';
+  assert.equal(extractInterviewTime('Interview scheduled for 12/14/2026 with State Farm', sent, zone), '');
+  assert.equal(extractInterviewTime('Please book a time by Dec 10 at 5 PM.', sent, zone), '');
+  assert.equal(extractInterviewTime('On Mon, Dec 7, 2026 at 10:41 AM, Sam Rivera wrote:', sent, zone), '');
 });

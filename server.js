@@ -472,7 +472,7 @@ app.patch('/api/applications/:id', async (req, res) => {
   }
   if (req.body.deadlineDone === false) a.deadlineDone = null; // undo "done" on an email's deadline
   // Interview: a date and time sets it; "" clears it.
-  if (interviewAt !== undefined) a.interviewAt = interviewAt;
+  if (interviewAt !== undefined) a.manualInterview = { at: interviewAt, on: new Date().toISOString() };
   refresh(a);
   changed(req.account);
   res.json(a);
