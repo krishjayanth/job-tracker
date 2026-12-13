@@ -9,6 +9,7 @@ import { ownerEmail } from './auth.js';
 import { recordError, forgetUserErrors } from './errors.js';
 import { forgetUserFeedback } from './feedback.js';
 import { forgetResumes, releaseResumes } from './resume.js';
+import { forgetTailored, releaseTailored } from './tailored.js';
 import { LATEST_RELEASE } from './releases.js';
 
 export const LOCAL_ID = 'local';
@@ -66,6 +67,7 @@ export async function releaseIdleUsers({ idleMs, keep = () => false, now = Date.
     users.delete(id);
     await releaseStore(id);
     releaseResumes(id);
+    releaseTailored(id);
     released++;
   }
   return released;
@@ -130,6 +132,7 @@ export async function deleteUser(id) {
   if (feed) await deleteKv(`calfeed_${feed.token}`);
   await closeStore(id);
   await forgetResumes(id);
+  await forgetTailored(id);
   const keys = [`db_${id}`, `groq_key_${id}`, `db_before_rescan_${id}`];
   if (user.owner) keys.push('db_before_accounts', 'db_before_rescan'); // backups from before accounts
   for (const key of keys) await deleteKv(key);

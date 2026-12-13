@@ -1,5 +1,5 @@
 // Resume insights: your versions, the resume preview, the AI's review and grade, comparing
-// two versions, Check a job, and Check fit (tailoring your resume to one job).
+// two versions, and Check fit. Tailoring a resume to a job and My facts are in tailor.js.
 // The dashboard's scripts are plain scripts loaded in order (see index.html), sharing one
 // global scope: a file may use what an earlier one defines, and anything at all from inside
 // functions that run later.
@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------- resume insights
 // Your resume versions and the AI's review, from /api/resume. The server works it out
 // on every request, so it follows each sync and edit (the live update reloads it).
-let resume = null; // { versions, insights: { total, currentId, byVersion }, limits, ai, review, preview, jobFit }
+let resume = null; // { versions, insights: { total, currentId, byVersion }, limits, ai, review, preview, tailor }
 let resumeShowAll = {}; // what you've opened ("Acted on or set aside"), kept across redraws
 
 // Live updates arrive often during a sync. Redrawing the page each time would drop your
@@ -22,6 +22,10 @@ async function loadResume() {
       if (data.versions.some(v => v.id === reviewId)) data.preview = await api('GET', `/api/resume/${reviewId}?preview=1`);
       else reviewId = null;
     }
+    if (tailorOpen) {
+      if (data.tailor.list.some(t => t.id === tailorOpen)) data.tailored = await api('GET', `/api/tailored/${tailorOpen}`);
+      else tailorOpen = null;
+    }
   } catch (err) {
     resumeJson = '';
     $('#resume-body').innerHTML = `<p class="resume-error">${icon('alert')}${esc(err.message)}</p>`;
@@ -31,6 +35,7 @@ async function loadResume() {
   if (json === resumeJson && $('#resume-body').childElementCount) return;
   resumeJson = view === 'resume' ? json : ''; // a hidden page isn't drawn, so it isn't up to date
   resume = data;
+  tailorRecord = data.tailored ?? null;
   renderResume();
 }
 
@@ -53,9 +58,16 @@ function renderResume() {
   }
   since.textContent = !ins.total && resume.ai?.available ? 'No applications yet, so the AI grades your resume on its own for now.' : '';
   const key = focusKey();
-  $('#resume-body').innerHTML = versionsHtml() + resumeReviewHtml() + jobCheckHtml();
+  const { selectionStart: from, selectionEnd: to } = document.activeElement;
+  $('#resume-body').innerHTML = resumeTabsHtml() + resumeTabBody();
   attachPdfPages();
-  if (key) $('#resume-body').querySelector(key)?.focus();
+  drawTailorPages();
+  const was = key && $('#resume-body').querySelector(key);
+  if (was) {
+    was.focus({ preventScroll: true });
+    // Still typing: the cursor goes back where it was.
+    if (was.matches('textarea, input:not([type="checkbox"])') && from != null) was.setSelectionRange(from, to);
+  }
 }
 // "Acted on or set aside" stays open across redraws once you open it.
 $('#view-resume').addEventListener('toggle', e => {
@@ -67,7 +79,7 @@ function resumeEmptyHtml() {
     <section class="resume-drop" id="resume-drop" aria-labelledby="drop-title">
       <span class="drop-icon">${icon('upload')}</span>
       <h2 id="drop-title">Add your resume</h2>
-      <p>Drop a PDF or Word file here, or choose one. Then ask the AI what to change, or check how well it fits a job you're applying to.</p>
+      <p>Drop a PDF or Word file here, or choose one. Then paste a job description and nuj makes a version of it for that job, or ask the AI what to improve.</p>
       <div class="drop-actions">
         <button class="btn btn-primary" type="button" data-resume-file>${icon('upload')}Choose a file</button>
         <button class="btn" type="button" data-resume-paste>Paste text instead</button>
@@ -581,6 +593,13 @@ async function latexAction(btn, path, busy) {
 $('#view-resume').addEventListener('click', e => {
   const build = e.target.closest('[data-latex-build]');
   if (build) return withLatexConsent(() => latexAction(build, `/api/resume/${build.dataset.latexBuild}/latex`, 'Rebuilding…'));
+  const stop = e.target.closest('[data-latex-revoke]');
+  if (stop) {
+    stop.disabled = true;
+    return api('POST', '/api/resume/latex-consent', { allow: false })
+      .then(() => { toast(`nuj won't send your LaTeX to ${resume.latex.service} any more`); resumeJson = ''; return loadResume(); })
+      .catch(err => { stop.disabled = false; toast(`Couldn't change that: ${err.message}`); });
+  }
   const starter = e.target.closest('[data-latex-starter]');
   if (starter) return withLatexConsent(() => latexAction(starter, '/api/resume/latex-starter', 'Building…'));
 });
@@ -1029,6 +1048,7 @@ function resumeReviewHtml() {
         <div class="review-page">${previewHtml(r)}</div>
         <aside class="review-side" aria-label="Review">${resumeGradeHtml(r)}</aside>
       </div>
+      ${resume.latex?.consent ? `<button class="meta-link sg-revoke" type="button" data-latex-revoke>Stop sending my LaTeX to ${esc(resume.latex.service)}</button>` : ''}
     </section>`;
 }
 
@@ -1128,22 +1148,23 @@ function useRewriteHtml(versionId, rewrite, item = '') {
 document.addEventListener('click', async e => {
   const use = e.target.closest('[data-use-rewrite]');
   if (!use) return;
+  // A rewrite can hold [X%] or [N] where only you know the real number: that comes first.
+  const wording = /\[[^\]\n]{0,24}\]/.test(use.dataset.to) ? await fillBlanks(use.dataset.to) : use.dataset.to;
+  if (!wording) return;
   use.disabled = true;
   const item = use.dataset.fixes;
   try {
     const v = resume?.versions.find(x => x.id === use.dataset.useRewrite);
     if (v?.latex) await new Promise((ok, no) => withLatexConsent(ok, no));
     if (v?.latex) use.textContent = 'Building PDF…';
-    const { version, before, kind } = await api('POST', `/api/resume/${use.dataset.useRewrite}/rewrite`, { from: use.dataset.from, to: use.dataset.to });
+    const { version, before, kind } = await api('POST', `/api/resume/${use.dataset.useRewrite}/rewrite`, { from: use.dataset.from, to: wording });
     if (item) await api('PATCH', `/api/insights/review/items/${item}`, { state: 'done' }).catch(() => {});
     reviewOpen = null;
     resumeJson = '';
     if (view === 'resume') await loadResume();
     use.textContent = 'Used';
-    // A rewrite can hold [X%] or [N] where only you know the real number.
-    const fillIn = /\[[^\]]{1,6}\]/.test(use.dataset.to) ? '. Edit its text to fill in the [ ] with your real number' : '';
     const how = kind === 'latex' ? ' and built its PDF again' : '';
-    toast(`Changed the line in ${version.name}${how}${fillIn || (version.pdf?.edited ? '. It\'s drawn over your PDF' : '')}`, async () => {
+    toast(`Changed the line in ${version.name}${how}${version.pdf?.edited ? '. It\'s drawn over your PDF' : ''}`, async () => {
       await api('PATCH', `/api/resume/${version.id}`, kind === 'latex' ? { latex: before } : { text: before });
       if (item) await api('PATCH', `/api/insights/review/items/${item}`, { state: 'open' }).catch(() => {});
       resumeJson = '';
@@ -1257,69 +1278,12 @@ $('#view-resume').addEventListener('click', e => {
   renderResume();
 });
 
-// ---- Check a job: how well your resume fits a job you haven't applied to yet ----
-let jobDraft = null; // what you've typed, kept across redraws (null: show the last one checked)
-function jobCheckHtml() {
-  const { ai, jobFit, preview } = resume;
-  if (!ai?.available || !preview) return '';
-  const text = jobDraft ?? jobFit?.posting ?? '';
-  return `
-    <section class="panel job-check" aria-labelledby="job-title">
-      <div class="panel-head">
-        <div class="head-text"><h2 id="job-title">Check a job</h2>
-          <span class="hint">Paste a job description and a recruiter for that company scores how well ${esc(preview.name)} matches, names the missing keywords and red flags, and rewrites your bullets for it.</span></div>
-      </div>
-      <form class="job-form" data-job-form>
-        <textarea name="posting" rows="6" maxlength="20000" data-job-posting placeholder="Paste the job description from the posting" aria-label="Job description">${esc(text)}</textarea>
-        <div class="job-actions">
-          <button class="btn btn-sm btn-primary" type="submit" data-job-check>${icon('sparkles')}<span>${jobFit && text === jobFit.posting ? 'Check again' : 'Check fit'}</span></button>
-          <span class="hint">Uses AI.${aiLeftText(ai) ? ` ${aiLeftText(ai)}.` : ''}</span>
-          ${jobFit ? '<button class="btn btn-sm btn-quiet" type="button" data-job-clear>Clear</button>' : ''}
-        </div>
-      </form>
-      ${jobFit ? fitHtml(jobFit, jobFit.versionId) : ''}
-    </section>`;
-}
-$('#view-resume').addEventListener('input', e => {
-  if (e.target.matches('[data-job-posting]')) jobDraft = e.target.value;
-});
-$('#view-resume').addEventListener('submit', e => {
-  if (!e.target.matches('[data-job-form]')) return;
-  e.preventDefault();
-  const posting = e.target.elements.posting.value;
-  if (!posting.trim()) return toast('Paste the job description first');
-  withConsent(async () => {
-    const btn = $('[data-job-check]');
-    btn.disabled = true;
-    btn.classList.add('busy');
-    try {
-      const r = await api('POST', '/api/insights/fit', { posting, versionId: resume.preview?.versionId });
-      if (r.cached) toast('Nothing has changed since you checked this job');
-      jobDraft = null;
-    } catch (err) {
-      toast(err.message);
-    }
-    resumeJson = '';
-    await loadResume();
-  });
-});
-$('#view-resume').addEventListener('click', async e => {
-  if (!e.target.closest('[data-job-clear]')) return;
-  try {
-    await api('DELETE', '/api/insights/fit');
-    jobDraft = null;
-  } catch (err) {
-    toast(err.message);
-  }
-  resumeJson = '';
-  await loadResume();
-});
-
 // ---- Check fit, in an application's panel ----
 const FIT_LABEL = { strong: 'Strong match', partial: 'Partial match', weak: 'Weak match' };
-// `versionId`: the version it was checked against, so a rewrite can be put straight into it.
-// Answers from before tailoring have no score, red flags or skipped sections.
-function fitHtml(fit, versionId) {
+// Its rewrites are for this one job, so they can be copied but not put into the resume
+// everything else is sent with: tailoring makes a copy for that (see tailor.js). Answers from
+// before scores have no score, red flags or skipped sections.
+function fitHtml(fit) {
   const scored = Number.isFinite(fit.score);
   const chips = (list, cls) => list.map(x => `<span class="fit-chip ${cls}">${esc(x)}</span>`).join('');
   const missing = fit.missingKeywords ?? fit.missing ?? [];
@@ -1337,7 +1301,7 @@ function fitHtml(fit, versionId) {
       ${fit.matched?.length ? `<div class="fit-group"><span class="fit-label">Your resume shows</span><div class="fit-chips">${chips(fit.matched, 'have')}</div></div>` : ''}
       ${fit.rewrites.length ? `<div class="fit-group"><span class="fit-label">Bullets rewritten for this job</span>
         <ol class="rewrites">${fit.rewrites.map(r => `<li><span class="from">${esc(r.from)}</span><span class="to">${esc(r.to)}</span>${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}
-          <span class="rewrite-use">${versionId ? useRewriteHtml(versionId, r) : ''}<button class="btn btn-sm btn-quiet" type="button" data-copy="${esc(r.to)}">${icon('check', 'icon copied')}<span>Copy</span></button></span></li>`).join('')}</ol></div>` : ''}
+          <span class="rewrite-use"><button class="btn btn-sm btn-quiet" type="button" data-copy="${esc(r.to)}">${icon('check', 'icon copied')}<span>Copy</span></button></span></li>`).join('')}</ol></div>` : ''}
       ${fit.skipped?.length ? `<div class="fit-group"><span class="fit-label">What gets skipped by an ATS or a tired reader</span>
         ${fit.skipped.map(x => `<div class="skip">
           <div class="skip-head"><strong>${esc(x.section)}</strong><button class="btn btn-sm btn-quiet" type="button" data-copy="${esc(x.rewrite)}">${icon('check', 'icon copied')}<span>Copy rewrite</span></button></div>
@@ -1353,6 +1317,7 @@ function fitFieldHtml(a) {
         <button class="btn btn-sm" type="button" id="fit-btn">${icon('sparkles')}<span>${a.fit ? 'Check fit again' : 'Check fit'}</span></button>
         <span class="hint" id="fit-left">${a.fit ? '' : 'A recruiter for this company scores your resume against the job description and rewrites your bullets for it, using AI.'} ${aiLeftText(state.ai)}</span>
       </div>
-      <div id="fit-result" aria-live="polite">${a.fit ? fitHtml(a.fit, a.resumeVersion) : ''}</div>
+      <div id="fit-result" aria-live="polite">${a.fit ? fitHtml(a.fit) : ''}</div>
+      ${tailorFieldHtml(a)}
     </div>`;
 }

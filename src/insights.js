@@ -50,13 +50,23 @@ function groupBy(apps, keyOf, outcomes, interviews) {
 const HEADING = /^\s*(summary|profile|objective|about( me)?|(work |professional |relevant )?experience|employment( history)?|work history|education|(technical )?skills|technologies|tools|projects?|personal projects|activities|leadership|volunteer(ing)?|awards?|honou?rs|certifications?|publications|interests|languages|coursework|achievements|extracurriculars?)\s*:?\s*$/i;
 const CONTACT = /@|https?:|www\.|linkedin|github|\+?\d[\d ()-]{7,}|·|\|/i;
 
-// What kind of line each is, for laying the preview out like a resume.
-function lineKind(line, i, firstText) {
+// Ways to reach someone, wherever they are on a resume.
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const PHONE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]\d{4}\b/g;
+const PROFILE = /(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com|github\.com|gitlab\.com)\/[\w./%-]+/gi;
+const reaches = line => [EMAIL, PHONE, PROFILE].some(re => line.search(re) >= 0);
+// A line that's only a town: "College Station, TX", "Frisco, Texas".
+const TOWN = /^\s*[A-Z][\w.' -]{1,30},\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)(?:,? \d{5})?\s*$/;
+
+// What kind of line each is, for laying the preview out like a resume. `headerEnd` is where
+// the first heading or bullet is: contact details can run over several lines above it.
+function lineKind(line, i, firstText, headerEnd) {
   if (!line.trim()) return 'blank';
-  if (i === firstText) return 'name';
+  if (i === firstText && !HEADING.test(line)) return reaches(line) ? 'contact' : 'name';
   if (BULLET.test(line)) return 'bullet';
   if (HEADING.test(line) || (/^[^a-z]{3,40}$/.test(line.trim()) && /[A-Z]/.test(line))) return 'heading';
   if (i <= firstText + 3 && CONTACT.test(line)) return 'contact';
+  if (i < headerEnd && (reaches(line) || TOWN.test(line))) return 'contact';
   return 'text';
 }
 
@@ -68,9 +78,11 @@ function lineKind(line, i, firstText) {
 export function layoutLines(text) {
   const lines = text.split('\n');
   const firstText = lines.findIndex(l => l.trim());
+  const firstPart = lines.findIndex((l, i) => i >= firstText && (BULLET.test(l) || HEADING.test(l)));
+  const headerEnd = firstPart < 0 ? Math.min(lines.length, firstText + 4) : Math.min(firstPart, firstText + 12);
   const out = [];
   lines.forEach((line, i) => {
-    let kind = lineKind(line, i, firstText);
+    let kind = lineKind(line, i, firstText, headerEnd);
     const prev = out[i - 1];
     if ((kind === 'text' || kind === 'heading') && (prev?.kind === 'bullet' || prev?.kind === 'cont') && carriesOn(prev.text, line)) kind = 'cont';
     out.push({ kind, text: line, at: kind === 'bullet' ? line.match(BULLET)[0].length : 0 });
@@ -78,11 +90,23 @@ export function layoutLines(text) {
   return out;
 }
 
+// Emails, phone numbers, profile links and the person's own name taken out of any text of
+// theirs. `name` is theirs when it's known.
+export function scrub(text, name = '') {
+  let out = String(text ?? '').replace(EMAIL, '[email]').replace(PROFILE, '[link]').replace(PHONE, '[phone]');
+  const who = name.trim();
+  if (who.length > 3) out = out.replace(new RegExp(who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'), '[Name]');
+  return out;
+}
+export const nameOn = text => layoutLines(text).find(l => l.kind === 'name')?.text.trim() ?? '';
+
 // The resume without the name and contact lines at the top, for sending to OpenAI: the
-// review doesn't need to know who you are or how to reach you.
+// review doesn't need to know who you are or how to reach you. The same details further down
+// (a footer, a second page's header) go too.
 export function withoutContact(text) {
+  const name = nameOn(text);
   return layoutLines(text)
-    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : l.text))
+    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : scrub(l.text, name)))
     .join('\n');
 }
 

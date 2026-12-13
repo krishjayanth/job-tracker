@@ -19,8 +19,9 @@ import { getUser, knownUser, allUsers, userIds, releaseIdleUsers, deleteUser, jo
 import { logoDomain, logoFor, knownMissing, findSites } from './src/logos.js';
 import { recordError, listErrors, openErrorCount, setErrorStatus, deleteError, flushErrors } from './src/errors.js';
 import { accountSummary, attentionFor, noteSeen } from './src/accounts.js';
-import { buildDemoAccounts, buildDemoErrors, buildDemoFeedback, buildDemoResumes } from './src/demo.js';
+import { buildDemoAccounts, buildDemoErrors, buildDemoFeedback, buildDemoResumes, demoFacts } from './src/demo.js';
 import { extractText, cleanText, listVersions, addVersion, updateVersion, editText, deleteVersion, versionMeta, pdfLineChanges, saveLatex, versionFor, currentVersion, savePdf, loadPdf, removePdf, dropPdfLater, MAX_VERSIONS, MAX_TEXT } from './src/resume.js';
+import { PLACEHOLDER } from './src/claims.js';
 import { textPdf } from './src/textpdf.js';
 import { textFields } from './src/input.js';
 import { computeInsights, outcomeOf, layoutLines } from './src/insights.js';
@@ -29,6 +30,8 @@ import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } fro
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
+import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish, buildFiles } from './src/tailor.js';
+import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
 import { authEnabled, checkAuthConfig, isAllowed, markSignup, openSignup, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
 
@@ -322,10 +325,12 @@ function whatsNewFor(user) {
   if (DEMO || db.seenRelease === LATEST_RELEASE.id) return null;
   // Tell people whose emails are re-read with the new sorting (see rescanEveryoneOnce).
   const rescanned = db.rescanned === RESCAN_ID;
-  const rereading = rescanned || (!user.owner && user.mailbox.connected());
+  const rereading = LATEST_RELEASE.rescan && (rescanned || (!user.owner && user.mailbox.connected()));
+  const items = LATEST_RELEASE.items.filter(i => i.needs !== 'ai' || AI_KEY);
+  if (!items.length) return null; // nothing in it for a server without the AI
   return {
     ...LATEST_RELEASE,
-    items: LATEST_RELEASE.items.filter(i => i.needs !== 'ai' || AI_KEY),
+    items,
     rescan: rereading
       ? (rescanned ? 'Your application emails have been read again with the new sorting.' : "Your application emails are being read again with the new sorting; you'll see the progress on your dashboard.")
         + ' Your notes, deadlines, status changes and fixes are kept.'
@@ -699,8 +704,8 @@ app.get('/api/resume', async (req, res) => {
     // upToDate: nothing the review was based on has changed since.
     review: placedReview(req.account.store.db.insights?.review, versions, inputHash),
     preview: current ? previewOf(current) : null,
-    // The last job you checked from this page (Check a job), if any.
-    jobFit: req.account.store.db.insights?.jobFit ?? null,
+    // Tailored resumes, My facts, and what's on the resume they can be about.
+    tailor: await tailorPage(req.account, current),
     // Building resumes in LaTeX: which service compiles them, and whether you've allowed it.
     latex: { service: COMPILE_SERVICE, consent: Boolean(req.account.store.db.latexConsent) },
   });
@@ -784,6 +789,8 @@ app.post('/api/resume/:id/rewrite', async (req, res) => {
   if (typeof from !== 'string' || typeof to !== 'string' || !to.trim() || to.length > 600 || /[\r\n]/.test(to)) {
     return res.status(400).json({ error: "That rewrite can't be used as it is. Copy it instead" });
   }
+  // "[X%]" is a blank for the person to fill in: it must never reach a resume they send.
+  if (PLACEHOLDER.test(to)) return res.status(400).json({ error: 'Fill in the [ ] with your real number first, or take it out' });
   const latexVersion = (await listVersions(req.account.id)).find(v => v.id === req.params.id && v.latex);
   if (latexVersion) {
     const blocked = latexBlocked(req.account);
@@ -1035,43 +1042,187 @@ app.patch('/api/insights/review/items/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// Check a job from the Resume page: how well a version fits a job description you paste,
-// for a job you haven't applied to yet. The last one is kept to show when you come back.
-app.post('/api/insights/fit', async (req, res) => {
+// ---- tailored resumes (src/tailor.js, kept by src/tailored.js) --------------------------------
+// From a job description to a finished one-page resume, as a PDF and a Word file. The resume
+// it's made from is never changed. Making one takes a minute or two, so it's done in the
+// background: the page shows each step as live updates tell it to look again.
+
+// What the Resume page needs: the list, My facts, and the jobs, schools and projects on the
+// current resume, for saying what a fact is about and what's always kept.
+async function tailorPage(user, current) {
+  const { facts, keep, list, sections } = await tailoredFor(user.id);
+  const inv = current && inventoryOf({ text: current.text, sections: sections[sectionsKey(current.text)] ?? null });
+  const entries = (inv?.sections ?? []).flatMap(s => s.entries).filter(e => e.title || e.subtitle);
+  return {
+    facts, keep,
+    // `kept`: what it's called in the always-keep list, if it's there.
+    entries: entries.map(e => ({ key: entryKey(e), name: [e.title, e.subtitle].filter(Boolean).join(', '), kept: keep.find(k => entryFor(k, entries) === e) ?? null })),
+    list: list.map(tailoredMeta).reverse(),
+  };
+}
+
+app.put('/api/facts', async (req, res) => {
+  const { facts, keep, error } = checkFacts(req.body);
+  if (error) return res.status(400).json({ error });
+  await updateTailored(req.account.id, data => { Object.assign(data, { facts, keep }); });
+  broadcast(req.account.id);
+  res.json({ facts, keep });
+});
+
+app.post('/api/tailored', async (req, res) => {
   const user = req.account;
   const blocked = aiBlocked(user);
   if (blocked) return res.status(blocked.status).json(blocked.body);
-  const posting = cleanText(typeof req.body?.posting === 'string' ? req.body.posting : '');
+  const { fields, error } = textFields(req.body, ['company', 'role', 'url']);
+  if (error) return res.status(400).json({ error });
+  const from = req.body.applicationId ? user.store.applications.find(a => a.id === req.body.applicationId) : null;
+  if (req.body.applicationId && !from) return res.status(404).json({ error: 'That application was deleted' });
+  const posting = cleanText(typeof req.body.posting === 'string' ? req.body.posting : '');
   if (posting.length < 40) return res.status(400).json({ error: 'Paste the whole job description' });
   if (posting.length > MAX_POSTING) return res.status(400).json({ error: `That job description is very long. Keep it under ${MAX_POSTING.toLocaleString('en-US')} characters` });
   const versions = await listVersions(user.id);
-  const version = versions.find(v => v.id === req.body?.versionId) ?? currentVersion(versions, { timeZone: user.store.db.timeZone });
+  const version = versions.find(v => v.id === req.body.versionId) ?? currentVersion(versions, { timeZone: user.store.db.timeZone });
   if (!version) return res.status(400).json({ error: 'Add your resume first' });
-  const db = user.store.db;
-  db.insights ??= {};
-  const key = hashOf(['tailor', posting, version.id, version.updatedAt]);
-  if (db.insights.jobFit?.key === key) return res.json({ jobFit: db.insights.jobFit, cached: true, ai: aiStatus(user, { demo: DEMO }) });
+  const { list } = await tailoredFor(user.id);
+  if (list.some(t => t.state === 'working')) return res.status(409).json({ error: 'nuj is still making your last one. Wait for it to finish first' });
+  if (list.length >= MAX_TAILORED) return res.status(400).json({ error: `You can keep up to ${MAX_TAILORED} tailored resumes. Delete one you don't need` });
   const run = await reserveRun(user);
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
-  let result;
-  try {
-    const args = { resumeText: version.text, posting, role: '' };
-    result = DEMO ? demoFit(args) : await checkApplicationFit(args);
-  } catch (err) {
-    await run.release();
-    return res.status(502).json({ error: err.message });
-  }
-  db.insights.jobFit = { key, at: new Date().toISOString(), posting, versionId: version.id, versionName: version.name, ...result };
-  changed(user);
-  res.json({ jobFit: db.insights.jobFit, ai: aiStatus(user, { demo: DEMO }) });
+  const now = new Date().toISOString();
+  const record = {
+    id: crypto.randomUUID(), createdAt: now, updatedAt: now, state: 'working', step: 'reading',
+    company: fields.company || from?.company || '', role: fields.role || from?.role || '', url: fields.url || from?.url || '', posting,
+    versionId: version.id, versionName: version.name, applicationId: from?.id ?? null, pagesWanted: req.body.pages === 2 ? 2 : 1,
+  };
+  const saved = await updateTailored(user.id, data => {
+    if (data.list.some(t => t.state === 'working')) return { error: 'nuj is still making your last one. Wait for it to finish first' };
+    data.list.push(record);
+  }).catch(async err => { await run.release(); throw err; });
+  if (saved.error) { await run.release(); return res.status(409).json({ error: saved.error }); }
+  broadcast(user.id);
+  res.status(202).json({ id: record.id, ai: aiStatus(user, { demo: DEMO }) });
+  // The account stays loaded until it's done (see releaseIdleUsers).
+  user.holds++;
+  makeTailored(user, record, version, run)
+    .catch(err => recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' }))
+    .finally(() => { user.holds--; });
 });
 
-app.delete('/api/insights/fit', (req, res) => {
-  if (req.account.store.db.insights?.jobFit) {
-    delete req.account.store.db.insights.jobFit;
-    changed(req.account);
+// Change one tailored resume, if it's still there (it may have been deleted meanwhile).
+const patchTailored = (userId, id, fn) => updateTailored(userId, async data => {
+  const t = data.list.find(x => x.id === id);
+  if (!t) return { error: 'That tailored resume was deleted', status: 404 };
+  const result = await fn(t);
+  return result?.error ? result : { record: t };
+});
+
+async function makeTailored(user, record, version, run) {
+  const step = async name => { await patchTailored(user.id, record.id, t => { t.step = name; }); broadcast(user.id); };
+  try {
+    const { facts, keep, sections: read } = await tailoredFor(user.id);
+    const hash = sectionsKey(version.text);
+    let sections = read[hash] ?? null;
+    if (!sections && !DEMO) {
+      // Read once for each resume; nuj's own rules do if the AI can't.
+      sections = (await structureResume(version.text).catch(() => null))?.sections ?? null;
+      if (sections) await rememberSections(user.id, hash, sections);
+    }
+    const inv = inventoryOf({ text: version.text, sections, facts, keep });
+    const job = { posting: record.posting, company: record.company, role: record.role };
+    let steps = Promise.resolve();
+    const checked = DEMO ? demoTailored(inv, job) : await writeTailored(inv, job, { onStep: name => { steps = steps.then(() => step(name)); } });
+    await steps;
+    await step('fitting');
+    const done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
+    const { checks } = await buildFiles(done);
+    const result = await patchTailored(user.id, record.id, t => {
+      Object.assign(t, done, { checks, state: 'ready', step: null, updatedAt: new Date().toISOString(), company: t.company || checked.company, role: t.role || checked.role });
+    });
+    const a = result.record && user.store.applications.find(x => x.id === record.applicationId);
+    if (a) { a.tailoredId = record.id; user.store.save(); }
+  } catch (err) {
+    await run.release();
+    // Messages from ask() are written for the person; anything else is nuj's own fault.
+    const known = /^The AI/.test(err.message);
+    if (!known) recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' });
+    await patchTailored(user.id, record.id, t => Object.assign(t, { state: 'failed', step: null, error: known ? err.message : "nuj couldn't put this one together. Try again" }) && undefined);
   }
+  broadcast(user.id);
+}
+
+const findTailored = async req => (await tailoredFor(req.account.id)).list.find(t => t.id === req.params.id);
+
+app.get('/api/tailored/:id', async (req, res) => {
+  const record = await findTailored(req);
+  if (!record) return res.status(404).json({ error: 'That tailored resume was deleted' });
+  const { previous, ...rest } = record;
+  res.json({ ...rest, canUndo: Boolean(previous) });
+});
+
+app.get('/api/tailored/:id/:kind', async (req, res) => {
+  const { kind } = req.params;
+  if (!['pdf', 'docx'].includes(kind)) return res.status(404).json({ error: 'Not found' });
+  if (tooMany(`tailored-file:${req.account.id}`, { max: 300 })) return res.status(429).json({ error: "That's a lot of downloads. Try again in an hour" });
+  const record = await findTailored(req);
+  if (record?.state !== 'ready') return res.status(404).json({ error: "That tailored resume isn't ready" });
+  const files = await buildFiles(record);
+  const save = req.query.view === undefined;
+  res.set({
+    'Content-Type': kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': `${save ? 'attachment' : 'inline'}; filename="resume.${kind}"; filename*=UTF-8''${encodeURIComponent(fileName(record, kind))}`,
+  });
+  res.send(files[kind]);
+});
+
+// A change by hand: a line reworded, put back or taken out, or which date is right. Also the
+// company and role, which name the files.
+app.patch('/api/tailored/:id', async (req, res) => {
+  const { fields, error } = textFields(req.body, ['company', 'role']);
+  if (error) return res.status(400).json({ error });
+  const result = await patchTailored(req.account.id, req.params.id, async t => {
+    if (t.state !== 'ready') return { error: "That tailored resume isn't ready", status: 409 };
+    Object.assign(t, fields);
+    if (req.body.op === undefined) return undefined;
+    const edit = await applyEdit(t, req.body);
+    if (edit.error) return edit;
+    t.checks = (await buildFiles(t)).checks;
+  });
+  if (result.error) return res.status(result.status ?? 400).json({ error: result.error });
+  broadcast(req.account.id);
   res.json({ ok: true });
+});
+
+app.delete('/api/tailored/:id', async (req, res) => {
+  const user = req.account;
+  const result = await updateTailored(user.id, data => {
+    const at = data.list.findIndex(t => t.id === req.params.id);
+    if (at < 0) return { error: 'That tailored resume was already deleted' };
+    data.list.splice(at, 1);
+  });
+  if (result.error) return res.status(404).json({ error: result.error });
+  for (const a of user.store.applications) if (a.tailoredId === req.params.id) delete a.tailoredId;
+  changed(user);
+  res.json({ ok: true });
+});
+
+// "I applied with this": adds the application, with the job description and this resume. It
+// counts toward the version it was made from.
+app.post('/api/tailored/:id/application', async (req, res) => {
+  const user = req.account;
+  const record = await findTailored(req);
+  if (record?.state !== 'ready') return res.status(404).json({ error: "That tailored resume isn't ready" });
+  if (user.store.applications.some(a => a.id === record.applicationId)) return res.json({ id: record.applicationId });
+  const company = record.company.trim();
+  if (!company) return res.status(400).json({ error: 'Add the company name first' });
+  const a = user.store.createApplication({ company, role: record.role, url: record.url });
+  a.events.push({ id: newId(), date: new Date().toISOString(), stage: 'applied', manual: true, subject: 'Added manually' });
+  Object.assign(a, { posting: record.posting, tailoredId: record.id });
+  if ((await listVersions(user.id)).some(v => v.id === record.versionId)) a.resumeId = record.versionId;
+  refresh(a);
+  changed(user);
+  await patchTailored(user.id, record.id, t => { t.applicationId = a.id; });
+  res.json({ id: a.id });
 });
 
 // How well the resume this went out with fits its pasted job description.
@@ -1483,6 +1634,7 @@ if (DEMO) {
     v.pdf = { size: pdf.length, at: v.updatedAt };
   }
   await setKv(`resumes_${DEMO_ID}`, resumes);
+  await setKv(`tailored_${DEMO_ID}`, demoFacts());
 }
 await initSecrets();
 

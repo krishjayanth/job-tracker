@@ -634,6 +634,30 @@
     </div>
   </dialog>
 
+  <dialog id="fill-dialog" class="sheet" aria-labelledby="fill-title">
+    <div class="sheet-head">
+      <span class="sheet-icon"><svg class="icon"><use href="#i-file"/></svg></span>
+      <div class="sheet-title">
+        <h2 id="fill-title">Fill in your real number</h2>
+        <p>The AI doesn't know this figure and won't guess it. Replace each [ ] before the line goes into your resume.</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="Close">
+        <svg class="icon"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <form id="fill-form" class="sheet-body">
+      <div class="field wide"><label for="fill-text">Your line</label><textarea id="fill-text" rows="4" maxlength="600"></textarea></div>
+      <p class="hint" id="fill-note" role="status"></p>
+    </form>
+    <div class="sheet-foot">
+      <span></span>
+      <div class="foot-actions">
+        <button class="btn btn-quiet" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" form="fill-form" id="fill-save">Put it in</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="latex-consent" class="sheet" aria-labelledby="latex-consent-title">
     <div class="sheet-head">
       <span class="sheet-icon"><svg class="icon"><use href="#i-file"/></svg></span>
@@ -666,7 +690,7 @@
       <span class="sheet-icon"><svg class="icon"><use href="#i-sparkles"/></svg></span>
       <div class="sheet-title">
         <h2 id="ai-consent-title">Send your resume to OpenAI?</h2>
-        <p>Your resume's review and Check fit are written by OpenAI's AI. To write them, nuj sends OpenAI:</p>
+        <p>Tailored resumes, your resume's review and Check fit are written by OpenAI's AI. To write them, nuj sends OpenAI:</p>
       </div>
       <button class="icon-btn" type="button" data-close-dialog aria-label="Close">
         <svg class="icon"><use href="#i-x"/></svg>
@@ -677,9 +701,10 @@
         <li><svg class="icon"><use href="#i-check"/></svg>The text of your resume, with your name and contact details taken out</li>
         <li><svg class="icon"><use href="#i-check"/></svg>Your job titles, how each application went, and which resume you sent</li>
         <li><svg class="icon"><use href="#i-check"/></svg>Your totals by resume version and kind of role, and the job descriptions you've pasted</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>For Check fit, that application's job description, company name and job title</li>
+        <li><svg class="icon"><use href="#i-check"/></svg>When you tailor a resume or check fit, that job's description, company name and title</li>
+        <li><svg class="icon"><use href="#i-check"/></svg>When you tailor a resume, what you've written in My facts</li>
       </ul>
-      <p class="consent-note">Your emails aren't sent, and company names only for Check fit. By default, OpenAI doesn't train its models on what apps send it. You can stop this at any time from the Review section.<span id="ai-consent-limit"></span></p>
+      <p class="consent-note">Your emails aren't sent. Company names are only sent for the job you're tailoring to or checking, unless your resume or My facts mention them. By default, OpenAI doesn't train its models on what apps send it. You can stop this at any time under Versions and review.<span id="ai-consent-limit"></span></p>
     </div>
     <div class="sheet-foot">
       <span class="fine"><svg class="icon"><use href="#i-shield"/></svg>Nothing is sent until you choose Allow.</span>
@@ -827,6 +852,7 @@
   <script src="js/calendar.js"></script>
   <script src="js/soon.js"></script>
   <script src="js/resume.js"></script>
+  <script src="js/tailor.js"></script>
   <script src="js/router.js"></script>
   <script src="js/reports.js"></script>
   <script src="js/developer.js"></script>

@@ -1,0 +1,165 @@
+// Tailored resumes and My facts, kept for each person under one key (tailored_<user id>),
+// apart from the tracker so their text isn't sent with every page update. The PDF and Word
+// files aren't kept: they're made from the saved resume whenever they're asked for, so a
+// file can never be older than what the page shows.
+//
+// { facts: [{ id, about, text, who, always }], keep: [entry keys], list: [tailored resume],
+//   sections: { <hash of a resume's text>: its sections, as the AI read them } }
+import crypto from 'node:crypto';
+import { getKv, setKv, deleteKv } from './store.js';
+import { loose } from './ai.js';
+import { PLACEHOLDER } from './claims.js';
+import { fitDoc, restoreCut, takeOut } from './resumefile.js';
+
+export const MAX_TAILORED = 60;
+export const MAX_FACTS = 150;
+export const MAX_FACT = 500;
+const MAX_READ = 6; // resumes whose sections are remembered
+const MAX_EDIT = 400;
+
+const key = userId => `tailored_${userId}`;
+const cache = new Map();  // user id -> what's kept
+const chains = new Map(); // user id -> the last change, so changes happen one at a time
+const empty = () => ({ facts: [], keep: [], list: [], sections: {} });
+
+export async function tailoredFor(userId) {
+  if (!cache.has(userId)) {
+    const saved = { ...empty(), ...(await getKv(key(userId))) };
+    // One being made when the server stopped will never finish.
+    for (const t of saved.list) {
+      if (t.state === 'working') Object.assign(t, { state: 'failed', error: 'nuj restarted while making this one. Try again' });
+    }
+    if (!cache.has(userId)) cache.set(userId, saved);
+  }
+  return cache.get(userId);
+}
+
+// Change what's kept with `fn(data)`, in turn. `fn` returns { error } to change nothing.
+export function updateTailored(userId, fn) {
+  const run = (chains.get(userId) ?? Promise.resolve()).then(async () => {
+    const data = structuredClone(await tailoredFor(userId));
+    const result = (await fn(data)) ?? {};
+    if (result.error) return result;
+    await setKv(key(userId), data);
+    cache.set(userId, data);
+    return result;
+  });
+  const settled = run.catch(() => {}).then(() => { if (chains.get(userId) === settled) chains.delete(userId); });
+  chains.set(userId, settled);
+  return run;
+}
+
+// Let go of an idle account's (see releaseIdleUsers); read back when next needed.
+export function releaseTailored(userId) {
+  if (!chains.has(userId)) cache.delete(userId);
+}
+
+export async function forgetTailored(userId) {
+  await chains.get(userId);
+  cache.delete(userId);
+  chains.delete(userId);
+  await deleteKv(key(userId));
+}
+
+// ---- My facts ----------------------------------------------------------------------------
+// The whole list as the page has it, checked. Returns { facts, keep } or { error }.
+export function checkFacts(body) {
+  const { facts, keep } = body ?? {};
+  if (!Array.isArray(facts) || !Array.isArray(keep)) return { error: "Those facts didn't come through. Reload the page and try again" };
+  if (facts.length > MAX_FACTS) return { error: `You can keep up to ${MAX_FACTS} facts. Delete some you don't use` };
+  const out = [];
+  for (const f of facts) {
+    if (typeof f?.text !== 'string' || (f.about !== undefined && typeof f.about !== 'string')) return { error: 'A fact should be text' };
+    const text = f.text.replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (text.length > MAX_FACT) return { error: `Keep each fact under ${MAX_FACT} characters. Split a long one into several` };
+    if (PLACEHOLDER.test(text)) return { error: 'Fill in the [ ] with your real number, or take it out' };
+    out.push({
+      id: typeof f.id === 'string' && /^[\w-]{8,64}$/.test(f.id) ? f.id : crypto.randomUUID(),
+      about: (f.about ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), text, who: f.who === 'team' ? 'team' : 'me', always: f.always === true,
+    });
+  }
+  return { facts: out, keep: [...new Set(keep.filter(k => typeof k === 'string' && k).map(k => loose(k).slice(0, 200)))].slice(0, 30) };
+}
+
+// ---- a resume's sections, read once ----------------------------------------------------------
+export const sectionsKey = text => crypto.createHash('sha256').update(`sections-1|${text}`).digest('hex').slice(0, 16);
+export function rememberSections(userId, hash, sections) {
+  return updateTailored(userId, data => {
+    // Only while a resume is being made: not for an account deleted meanwhile.
+    if (!data.list.some(t => t.state === 'working')) return { error: 'Not needed any more' };
+    delete data.sections[hash]; // moves it to the newest
+    data.sections[hash] = sections;
+    for (const old of Object.keys(data.sections).slice(0, -MAX_READ)) delete data.sections[old];
+    return {};
+  });
+}
+
+// ---- the list -------------------------------------------------------------------------------
+// What the page lists: enough to say which is which.
+export const tailoredMeta = ({ id, company, role, state, step, error, createdAt, updatedAt, versionName, applicationId, requirements, checks }) => ({
+  id, company, role, state, step, error, createdAt, updatedAt, versionName, applicationId,
+  ...(requirements && { shown: requirements.filter(r => r.status === 'shown').length, asked: requirements.length }),
+  ...(checks && { toFix: checks.filter(c => c.status === 'fail').length }),
+});
+
+// "Sam_Example_Contoso.pdf"
+export function fileName(record, ext) {
+  const part = s => String(s ?? '').normalize('NFKD').replace(/[^\p{L}\p{N} -]+/gu, '').trim().replace(/[\s-]+/g, '_').slice(0, 60);
+  return `${[part(record.doc?.name) || 'Resume', part(record.company)].filter(Boolean).join('_')}.${ext}`;
+}
+
+// ---- changes by hand --------------------------------------------------------------------------
+// One change to a finished resume. Returns { error }, or nothing with `record` changed. The
+// page's spacing is worked out again, but nothing is cut: what someone puts in stays in.
+export async function applyEdit(record, { op, id, text, value } = {}) {
+  const { doc } = record;
+  const find = bulletId => {
+    for (const s of doc.sections) for (const e of s.entries) { const b = e.bullets.find(x => x.id === bulletId); if (b) return { s, e, b }; }
+    return null;
+  };
+  const before = structuredClone({ doc: record.doc, cut: record.cut, skillsLeft: record.skillsLeft, conflicts: record.conflicts });
+  if (op === 'undo') {
+    if (!record.previous) return { error: "There's nothing to undo" };
+    Object.assign(record, record.previous);
+    delete record.previous;
+  } else if (op === 'edit') {
+    const at = find(id);
+    if (!at) return { error: "That line isn't in this resume any more" };
+    const clean = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+    if (!clean) return { error: 'Write the line first, or take it out' };
+    if (clean.length > MAX_EDIT) return { error: `Keep a line under ${MAX_EDIT} characters` };
+    if (PLACEHOLDER.test(clean)) return { error: 'Fill in the [ ] with your real number, or take it out' };
+    if (clean !== at.b.text) Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
+  } else if (op === 'original') {
+    const at = find(id);
+    if (!at?.b.was) return { error: "There's no earlier wording for that line" };
+    Object.assign(at.b, { tried: at.b.text, text: at.b.was, bold: at.b.bold.filter(p => at.b.was.includes(p)), state: 'same', why: '' });
+  } else if (op === 'rewrite') {
+    // Back to the AI's wording, after looking at your own. Never one that was held back.
+    const at = find(id);
+    if (!at?.b.tried || at.b.state !== 'same') return { error: "There's no other wording for that line" };
+    const { tried } = at.b;
+    Object.assign(at.b, { text: tried, bold: at.b.bold.filter(p => tried.includes(p)), state: 'rewritten' });
+    delete at.b.tried;
+  } else if (op === 'remove') {
+    const at = find(id);
+    if (!at) return { error: "That line isn't in this resume any more" };
+    record.cut.unshift(takeOut(at.s, at.e, at.b, 'you'));
+  } else if (op === 'restore') {
+    const item = record.cut.find(c => c.id === id);
+    if (!item || !restoreCut(doc, item)) return { error: "That line can't be put back" };
+    record.cut = record.cut.filter(c => c !== item);
+  } else if (op === 'date') {
+    const c = record.conflicts[0];
+    const entry = c && doc.sections.flatMap(s => s.entries).find(e => e.id === c.entryId);
+    if (!entry || ![c.resume, c.fact].includes(value)) return { error: 'Choose one of the two dates' };
+    entry[c.field] = entry[c.field].replace(c.resume, value);
+    record.conflicts = [];
+  } else return { error: 'Unknown change' };
+  if (op !== 'undo') record.previous = before;
+  const fitted = await fitDoc(record.doc, { pages: record.pagesWanted, trim: false });
+  Object.assign(record, { doc: fitted.doc, spacing: fitted.spacing, pages: fitted.pages, updatedAt: new Date().toISOString() });
+  if (fitted.cutSkills.length) record.skillsLeft = [...new Set([...record.skillsLeft, ...fitted.cutSkills])];
+  return {};
+}

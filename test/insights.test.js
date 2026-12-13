@@ -137,5 +137,5 @@ test("a bullet's wrapped next line is laid out as part of it, and the next role 
     'Project Manager September 2026 – Present',
     '• Cut API calls 40% with Redis',
   ].join('\n'));
-  assert.deepEqual(lines.map(l => l.kind), ['name', 'text', 'bullet', 'cont', 'bullet', 'cont', 'bullet', 'cont', 'text', 'bullet']);
+  assert.deepEqual(lines.map(l => l.kind), ['heading', 'text', 'bullet', 'cont', 'bullet', 'cont', 'bullet', 'cont', 'text', 'bullet']);
 });

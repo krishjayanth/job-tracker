@@ -338,8 +338,16 @@ export function replaceItem(tex, from, to) {
 // "Label: things" lines under a skills heading become skills. The AI does this far better;
 // this is what's used without it (and in the demo).
 const DATE_AT_END = /\s+((?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}\s*[–—-]+\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}|present|current)|(?:expected\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)(?:19|20)\d{2})\s*$/i;
-// A city of one or two words and a state ("College Station, TX"), or Remote.
-const PLACE_AT_END = /\s+((?:[A-Z][a-z]+\.?\s)?[A-Z][a-z]+\.?,\s*[A-Z]{2}|Remote)\s*$/;
+// Dates in brackets after the title: "Developer Intern, Harbor Point (Summer 2025)".
+const DATE_IN_BRACKETS = /\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*)\)\s*$/;
+// A city and a state ("College Station, TX" or "Texas"), or Remote. With no columns left in
+// the text, "Data Club Springfield, TX" could end anywhere, so a city only has a second word
+// when the first is one that cities start with.
+const STATES = 'Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming';
+const CITY_STARTS = 'Ann|Baton|Boca|Cape|Cedar|Chapel|College|Colorado|Coral|Corpus|Council|Daytona|Des|East|El|Elk|Fort|Fountain|Grand|Great|Green|Iowa|Jefferson|Jersey|Kansas|King|La|Lake|Las|Little|Long|Los|Menlo|Mountain|New|Newport|North|Oak|Oklahoma|Overland|Palm|Palo|Park|Pine|Quad|Rancho|Rapid|Redwood|Rio|Rock|Round|Saint|San|Santa|Silver|Sioux|South|St|State|Sterling|Stone|Sugar|Thousand|Twin|Union|Virginia|Walnut|West|White|Winston';
+const PLACE_AT_END = new RegExp(`\\s+((?:Salt Lake City|(?:(?:${CITY_STARTS})\\.?\\s)?[A-Z][a-z]+)\\.?,\\s*(?:[A-Z]{2}|${STATES})|Remote)\\s*$`);
+// "Coursework: ...", "Awards: ...": a detail of the entry above, not one of its own.
+const DETAIL = /^(?:relevant |selected |key )?(?:coursework|courses|awards?|honou?rs|gpa|activities|minor|concentration|thesis|tech(?:nologies)?|tools|stack)\s*:/i;
 
 export function resumeFromLines(lines) {
   const resume = { name: '', contact: [], sections: [] };
@@ -350,7 +358,7 @@ export function resumeFromLines(lines) {
     if (!text) continue;
     if (l.kind === 'name') { resume.name = text; continue; }
     if (l.kind === 'contact') {
-      for (const part of text.split(/\s*[|·]\s*/)) if (part) resume.contact.push({ text: part, url: /@/.test(part) ? `mailto:${part}` : /\.(com|io|dev|org|me)\b/.test(part) ? `https://${part.replace(/^https?:\/\//, '')}` : undefined });
+      for (const part of text.split(/\s*[|·•]\s*/)) if (part) resume.contact.push({ text: part, url: /@/.test(part) ? `mailto:${part}` : /\.(com|io|dev|org|me)\b/.test(part) ? `https://${part.replace(/^https?:\/\//, '')}` : undefined });
       continue;
     }
     if (l.kind === 'heading') {
@@ -361,7 +369,9 @@ export function resumeFromLines(lines) {
       entry = null;
       continue;
     }
-    if (!section) { section = { title: 'Experience', kind: 'entries', entries: [], skills: [], items: [] }; resume.sections.push(section); }
+    // Words before any heading: what the person says about themselves, or a resume with no
+    // headings at all, whose bullets are its experience.
+    if (!section) { section = { title: l.kind === 'bullet' ? 'Experience' : 'Summary', kind: 'entries', entries: [], skills: [], items: [] }; resume.sections.push(section); }
     if (l.kind === 'bullet') {
       if (!entry) { section.items.push(l.text.slice(l.at).trim()); continue; }
       entry.bullets.push(l.text.slice(l.at).trim());
@@ -377,15 +387,21 @@ export function resumeFromLines(lines) {
       section.skills.push(value.length ? { label: label.trim(), value: value.join(':').trim() } : { label: '', value: text });
       continue;
     }
-    if (!entry || entry.subtitle || entry.bullets.length || section.kind === 'projects') {
+    if (entry && DETAIL.test(text)) { entry.bullets.push(text); continue; }
+    // A project is usually one line, but some give its tools and dates a second.
+    const secondLine = section.kind !== 'projects' || (!entry?.tech && (text.match(/,/g) ?? []).length >= 2);
+    if (!entry || entry.subtitle || entry.bullets.length || !secondLine) {
       // A new entry. In Jake's format its first line is the title with, at the right, the
       // dates (a job) or the place (a school).
-      const end = text.match(DATE_AT_END) || text.match(PLACE_AT_END);
+      const end = text.match(DATE_AT_END) || text.match(PLACE_AT_END) || text.match(DATE_IN_BRACKETS);
       entry = { title: end ? text.slice(0, end.index).trim() : text, date: end ? end[1] : '', subtitle: '', location: '', tech: '', bullets: [] };
       if (section.kind === 'projects') {
         const [name, ...tech] = entry.title.split(/\s+\|\s+/);
         entry.title = name;
         entry.tech = tech.join(', ');
+        // "Trailhead, a trip planner (React, Node.js)": the tools in brackets.
+        const inBrackets = !entry.tech && name.match(/^(.+?)\s*\(([^()]*,[^()]*)\)$/);
+        if (inBrackets) [, entry.title, entry.tech] = inBrackets;
       }
       section.entries.push(entry);
       continue;

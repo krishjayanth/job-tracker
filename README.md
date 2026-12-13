@@ -43,11 +43,17 @@ insights without a Google account or an OpenAI key. Nothing is saved.
   close them all at once (with Undo) or follow up.
 - **Puts dates on a calendar.** Deadlines and the interview times you enter show on a Calendar page and in a
   private feed that Google Calendar (or any calendar app) can subscribe to.
-- **Grades your resume and tailors it to a job.** Upload versions of your resume (PDF or Word) and nuj tracks
+- **Makes a resume for each job.** Paste a job description and nuj turns your resume into a finished one-page
+  version for it: bullets rewritten around what the employer needs, the strongest work first, fitted to the page at
+  11 point, as a PDF and a Word file. Every line has to rest on your resume or on **My facts** (numbers, projects
+  and corrections you keep beside it); one that claims more goes back to your own words, with the reason. It shows
+  which requirements you don't meet, flags rules like graduation dates and citizenship, and runs its checks on the
+  finished files. Your main resume is never changed.
+- **Grades your resume.** Upload versions of your resume (PDF or Word) and nuj tracks
   which one each application went out with. An AI review acts as a strict recruiter: a score out of 100 and a
   letter grade, five rubric scores, every bullet that misses the XYZ formula ("Accomplished X as measured by Y, by
-  doing Z") with a rewrite, skills you list but never show, and the biggest weakness. For one job description it
-  gives a match score, the top missing keywords, three red flags and rewrites aimed at that job.
+  doing Z") with a rewrite, skills you list but never show, and the biggest weakness. Check fit in an application's
+  panel gives a match score, the top missing keywords and three red flags.
 - **Rebuilds it in LaTeX.** One click remakes an uploaded resume in Jake's Resume LaTeX format (or start from the
   template): the AI sorts your own words into its sections, an online LaTeX compiler builds the PDF, and from then
   on "Use this" and Edit LaTeX change the source and rebuild it, so the PDF is always real LaTeX.
@@ -247,8 +253,17 @@ stateDiagram-v2
 - **Resume AI held to what it can prove.** nuj doesn't grade resumes itself; OpenAI does, given the resume
   without your name or contact details, how your applications went and the job descriptions you pasted. Its
   answer is checked before you see it: a bullet it grades must really be in your resume, a keyword must really be
-  in the posting, a listed skill must really be listed, and a rewrite can't add a number your line didn't have.
+  in the posting, a listed skill must really be listed, and a rewrite can't add a number, tool, lead role or
+  business result your line didn't have ([`src/claims.js`](src/claims.js)).
   Nothing is sent until you allow it, and you're asked again if what's sent ever grows. ([`src/ai.js`](src/ai.js))
+- **Tailoring that can't invent.** The AI gets the resume as numbered pieces and must say which ones each line
+  rests on. It never writes a title, employer or date: nuj fills those in. Each line is checked against its pieces,
+  then a second AI read looks for exaggeration, and its fixes go through the same checks.
+  ([`src/tailor.js`](src/tailor.js))
+- **A page that's measured, not guessed.** nuj lays the resume out itself with Carlito, which has exactly
+  Calibri's letter widths, so it knows how full the page is before it's made, cuts the least important line rather
+  than shrinking the type, and the Word file breaks at the same words. The finished PDF is then opened again and
+  checked. ([`src/resumefile.js`](src/resumefile.js))
 - **Editing a PDF without leaving the old words in.** Covering a line in white would leave its text in the file,
   where applicant tracking software still reads it. Instead nuj follows each piece of text in the page's
   drawing instructions to where it lands, takes out the changed lines, and writes the new wording in the same
@@ -267,7 +282,7 @@ stateDiagram-v2
 | Server | Node.js 22+ (ES modules), Express 5 |
 | Data | PostgreSQL on Supabase (`jsonb`, row-level security on), or local JSON files |
 | Integrations | Gmail API (`googleapis`), Google OAuth 2.0 / OpenID Connect, Groq (`gpt-oss-20b`), OpenAI (structured outputs) |
-| Resumes | `unpdf` and `mammoth` to read uploads (in a worker thread), PDF.js to show pages, `pdf-lib` to write edits |
+| Resumes | `unpdf` and `mammoth` to read uploads (in a worker thread), PDF.js to show pages, `pdf-lib` to write edits and tailored PDFs (with the free Carlito font), `jszip` for Word files |
 | Frontend | Vanilla JavaScript, D3 + d3-sankey, CSS custom properties (light and dark, following the system) |
 | Live updates | Server-Sent Events |
 | Export | ExcelJS |
@@ -307,6 +322,9 @@ There are 269 tests, written with the built-in `node:test` runner and no test de
   application went out with (in your own time zone), and cleaning up after deletes and restarts
 - the AI review and tailoring, with a stand-in OpenAI client: what's sent (never your name), and what's kept of
   the answer (real bullets, real keywords, no made-up numbers), plus asking for consent again
+- what counts as backed up: invented tools, numbers, lead roles and results are caught, honest rewording isn't
+- tailored resumes, with a stand-in AI: what's sent, lines held back, the second read, fitting the page, the files read
+  back (and that every letter really shows), changes by hand with Undo, and going with the account
 - editing a PDF: the old wording gone from the page and the file, reading order kept, too-long rewrites refused
 - LaTeX resumes: writing and reading back Jake's format, escaping, changing one bullet, LaTeX's own errors, and the
   routes against a stand-in compiler (nothing is sent before consent)
@@ -352,6 +370,10 @@ also shows how often people fix sorting across all accounts.
 | [`src/insights.js`](src/insights.js) | How applications went by resume version and kind of role, for the AI; the preview's line layout |
 | [`src/roles.js`](src/roles.js) | Sorting job titles into kinds of role and levels |
 | [`src/ai.js`](src/ai.js) | The resume review and tailoring on OpenAI: limits, consent, and checking the answers |
+| [`src/claims.js`](src/claims.js) | Whether a rewritten line only says what the person already said |
+| [`src/tailor.js`](src/tailor.js) | Tailoring a resume to one job: what the AI is asked, checking it, the checklist |
+| [`src/resumefile.js`](src/resumefile.js) | Laying a tailored resume out on the page, its PDF and Word files, and reading them back |
+| [`src/tailored.js`](src/tailored.js) | Keeping tailored resumes and My facts, and changes by hand |
 | [`src/pdfedit.js`](src/pdfedit.js) | Writing accepted rewrites into a copy of a resume PDF |
 | [`src/latex.js`](src/latex.js) | Jake's Resume template: writing a resume as LaTeX, reading its text back, changing a bullet |
 | [`src/compile.js`](src/compile.js) | Compiling LaTeX into a PDF on an online LaTeX compiler |
