@@ -329,6 +329,12 @@ export function startsNewApplication(app, { date, stage }) {
   return daysBetween(last, date) > SILENT_GAP_DAYS;
 }
 
+// The last job checked under "Check a job", which tailored resumes replaced: it held a job
+// description that the page no longer has a way to clear.
+function dropCheckedJob(db) {
+  if (db.insights) delete db.insights.jobFit;
+}
+
 // Interview times used to be only ones you typed, kept as interviewAt. Now that emails can
 // set it too (see interviewTime), one you typed lives in manualInterview.
 function keepTypedInterviews(db) {
@@ -341,7 +347,7 @@ function keepTypedInterviews(db) {
 
 const userEdited = a =>
   a.events.some(e => e.manual) || a.renamed || a.notes || a.url || a.edited ||
-  a.manualDeadline || a.deadlineDone || a.notifiedDeadline || a.manualInterview || a.resumeId || a.posting;
+  a.manualDeadline || a.deadlineDone || a.notifiedDeadline || a.manualInterview || a.resumeId || a.posting || a.tailoredId;
 
 // One person's applications and sync bookkeeping, with everything that reads or
 // changes them. Nothing here can reach another person's data.
@@ -352,6 +358,7 @@ export class Store {
     this.db.ignored ??= {};
     this.db.assignments ??= {};
     keepTypedInterviews(this.db);
+    dropCheckedJob(this.db);
     // token -> how things looked before an action (see checkpoint). Kept in the tracker
     // too (db.undo), so a restart (every deploy) doesn't take away an Undo just offered.
     this.undoable = new Map(Object.entries(this.db.undo || {}));
@@ -418,6 +425,7 @@ export class Store {
     this.db.ignored ??= {};
     this.db.assignments ??= {};
     keepTypedInterviews(this.db);
+    dropCheckedJob(this.db);
     this.undoable = new Map(Object.entries(this.db.undo || {}));
   }
 
@@ -455,7 +463,7 @@ export class Store {
         for (const field of Object.keys(old.edited)) target[field] = old[field];
         target.edited = { ...target.edited, ...old.edited };
       }
-      for (const field of ['notes', 'url', 'manualDeadline', 'deadlineDone', 'notifiedDeadline', 'manualInterview', 'resumeId', 'posting', 'fit']) {
+      for (const field of ['notes', 'url', 'manualDeadline', 'deadlineDone', 'notifiedDeadline', 'manualInterview', 'resumeId', 'posting', 'fit', 'tailoredId']) {
         if (old[field]) target[field] = old[field];
       }
       const ids = new Set(target.events.map(e => e.id));
@@ -665,7 +673,7 @@ export class Store {
     const notes = [keep.notes];
     for (const o of others) {
       keep.events.push(...o.events);
-      for (const field of ['role', 'jobId', 'url', 'manualDeadline', 'manualInterview', 'resumeId']) {
+      for (const field of ['role', 'jobId', 'url', 'manualDeadline', 'manualInterview', 'resumeId', 'tailoredId']) {
         if (!keep[field] && o[field]) keep[field] = o[field];
       }
       // A Check fit answer belongs with the job description it was about.

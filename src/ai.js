@@ -8,13 +8,15 @@
 //
 // What the model says is checked before anyone sees it, the same way email sorting
 // treats Groq: a keyword it calls missing has to be in the posting, a line it grades or
-// rewrites has to be in your resume, a skill it calls unproven has to be listed in it, a rewrite can't add numbers the line didn't have (it would be
-// inventing a result), and anything else is dropped. Your name and contact details are
+// rewrites has to be in your resume, a skill it calls unproven has to be listed in it, a
+// rewrite can't add numbers, tools, a lead role or results the line didn't have (see
+// claims.js), and anything else is dropped. Your name and contact details are
 // taken out of the resume before it's sent.
 import crypto from 'node:crypto';
 import { getKv, setKv } from './store.js';
 import { recordError } from './errors.js';
 import { withoutContact, MIN_GROUP } from './insights.js';
+import { unsupported, evidenceAt, hasTerm, PLACEHOLDER } from './claims.js';
 
 export const AI_KEY = process.env.OPENAI_API_KEY || '';
 export const AI_MODEL = process.env.OPENAI_MODEL || 'gpt-5.4-mini';
@@ -23,8 +25,9 @@ const REASONING_EFFORT = process.env.OPENAI_REASONING_EFFORT || '';
 export const DAILY_LIMIT = Number(process.env.INSIGHTS_DAILY_LIMIT || 3);
 export const SERVER_DAILY_LIMIT = Number(process.env.INSIGHTS_SERVER_DAILY_LIMIT || 100);
 // Which list of what's sent you agreed to. Raised when more is sent, so you're asked again:
-// 2 added the company name (Check fit) and your pasted job descriptions (the review).
-export const CONSENT_VERSION = 2;
+// 2 added the company name (Check fit) and your pasted job descriptions (the review);
+// 3 added My facts and the job you're tailoring a resume for (see tailor.js).
+export const CONSENT_VERSION = 3;
 const SERVER_KEY = 'insights_usage'; // { day, runs, limited: [user ids that hit their limit today] }
 
 let client = null;
@@ -115,7 +118,7 @@ export const hashOf = value => crypto.createHash('sha256').update(JSON.stringify
 // ---- calling the model ------------------------------------------------------------
 
 // One structured answer, or throws an error whose message can be shown to the person.
-async function ask({ name, schema, system, user: content, client: given, maxTokens = 4096 }) {
+export async function ask({ name, schema, system, user: content, client: given, maxTokens = 4096 }) {
   const c = given ?? await openai();
   let res;
   try {
@@ -143,13 +146,13 @@ async function ask({ name, schema, system, user: content, client: given, maxToke
   }
 }
 
-const clip = (s, n) => String(s ?? '').trim().slice(0, n);
+export const clip = (s, n) => String(s ?? '').trim().slice(0, n);
 // Text compared loosely: case, punctuation and spacing don't matter.
-const loose = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+export const loose = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
 
-// The numbers in some text ("40%", "3", "1.5"), to catch a rewrite that makes up a result.
-const numbersIn = s => new Set(String(s ?? '').match(/\d+(?:[.,]\d+)*/g) ?? []);
-export const addsNumbers = (from, to) => [...numbersIn(to)].some(n => !numbersIn(from).has(n));
+// Whether a rewrite of line `at` says something the resume doesn't (a blank to fill in is
+// fine: its result is the person's to give).
+const madeUp = (resume, at, to) => unsupported(to, evidenceAt(resume, at), { results: !PLACEHOLDER.test(to) }).length > 0;
 
 // Which line of the resume a quote from it is (-1 when it isn't one), so the preview can
 // highlight it. The model's copy may differ in case, punctuation or a cut-off end.
@@ -289,7 +292,7 @@ export function checkReview(out, input) {
       const at = findLine(resume, b.line);
       if (at < 0 || seen.has(at)) return false;
       seen.add(at);
-      if (!b.rewrite || loose(b.rewrite) === loose(b.line) || addsNumbers(b.line, b.rewrite)) b.rewrite = '';
+      if (!b.rewrite || loose(b.rewrite) === loose(b.line) || madeUp(resume, at, b.rewrite)) b.rewrite = '';
       return true;
     })
     .slice(0, 25)
@@ -407,7 +410,7 @@ const FIT_SCHEMA = {
     missingKeywords: { type: 'array', items: { type: 'string' }, description: "The top 5 keywords from the posting missing from the resume, in the posting's own words, most important first." },
     redFlags: { type: 'array', items: { type: 'string' }, description: 'The 3 red flags a hiring manager would spot in under 10 seconds.' },
     rewrites: {
-      type: 'array', description: 'Experience and project bullets rewritten to include the keywords naturally and remove the red flags, in XYZ form.',
+      type: 'array', description: 'Experience and project bullets rewritten to include the keywords naturally and remove the red flags, in XYZ form. Only use a keyword where that bullet already shows it.',
       items: {
         type: 'object', additionalProperties: false, required: ['from', 'to', 'why'],
         properties: {
@@ -434,7 +437,7 @@ const FIT_SCHEMA = {
 const FIT_SYSTEM = `Act as a senior recruiter for the company hiring for this job. The person's name and contact details are replaced by placeholders.
 
 1. Analyse the resume against the job description: give a match score out of 100, the requirements it shows, the top 5 missing keywords and the 3 red flags a hiring manager would spot in under 10 seconds.
-2. Rewrite the experience (and project) bullets to naturally include those keywords and remove the red flags, using the Google XYZ formula: "Accomplished X as measured by Y by doing Z". Copy each original bullet exactly. Keep every rewrite true to what the bullet says: reword and reorder, use [X%] or [N] placeholders where a metric is needed, and never invent numbers, tools or results the person didn't mention.
+2. Rewrite the experience (and project) bullets to bring out what this job asks for and remove the red flags. Use one of the posting's words only where the bullet itself already shows it: a keyword the resume is missing stays missing, and must never be added to a bullet. Use the Google XYZ formula: "Accomplished X as measured by Y by doing Z". Copy each original bullet exactly. Keep every rewrite true to what the bullet says: reword and reorder, use [X%] or [N] placeholders where a metric is needed, and never invent numbers, tools or results the person didn't mention.
 3. Act as an ATS filter and a hiring manager reading 200 resumes in one sitting. Name the sections that would get skipped and rewrite them so they stop the scroll, with the same rules.
 
 Quote keywords and requirements in the posting's own words. Write plainly, in the second person.`;
@@ -445,8 +448,8 @@ export const matchOf = score => (score >= 75 ? 'strong' : score >= 50 ? 'partial
 // Keep what can be checked: keywords and requirements quoted from the posting, rewrites of
 // real lines that don't make up numbers, sections the resume really has.
 export function checkFit(out, { resumeText, posting }) {
-  const postingLoose = loose(posting);
-  const fromPosting = (list, n) => [...new Set((Array.isArray(list) ? list : []).map(x => clip(x, 80)).filter(x => x && postingLoose.includes(loose(x))))].slice(0, n);
+  // Whole words: "Java" isn't in a posting that only says JavaScript.
+  const fromPosting = list => [...new Set((Array.isArray(list) ? list : []).map(x => clip(x, 80)).filter(x => x && hasTerm(posting, x)))];
   const lines = String(resumeText).split('\n');
   const isHeading = name => lines.some(l => loose(l) === loose(name));
   const score = clamp(out?.score, 0, 100, 50);
@@ -454,19 +457,22 @@ export function checkFit(out, { resumeText, posting }) {
     score,
     match: matchOf(score),
     summary: clip(out?.summary, 400),
-    matched: fromPosting(out?.matched, 8),
-    missingKeywords: fromPosting(out?.missingKeywords, 5),
+    matched: fromPosting(out?.matched).slice(0, 8),
+    missingKeywords: fromPosting(out?.missingKeywords).filter(k => !hasTerm(resumeText, k)).slice(0, 5),
     redFlags: (Array.isArray(out?.redFlags) ? out.redFlags : []).map(x => clip(x, 200)).filter(Boolean).slice(0, 3),
     rewrites: (Array.isArray(out?.rewrites) ? out.rewrites : [])
-      .filter(r => findLine(resumeText, r?.from) >= 0 && clip(r?.to, 400) && loose(r.to) !== loose(r.from) && !addsNumbers(r.from, r.to))
+      .filter(r => findLine(resumeText, r?.from) >= 0 && clip(r?.to, 400) && loose(r.to) !== loose(r.from) && !madeUp(resumeText, findLine(resumeText, r.from), r.to))
       .map(r => ({ from: clip(r.from, 400), to: clip(r.to, 400), why: clip(r.why, 200) }))
       .slice(0, 10),
     skipped: (Array.isArray(out?.skipped) ? out.skipped : [])
-      .filter(s => clip(s?.section, 60) && isHeading(s.section) && clip(s?.rewrite, 3000) && !addsNumbers(sectionText(lines, s.section), s.rewrite))
+      .filter(s => clip(s?.section, 60) && isHeading(s.section) && clip(s?.rewrite, 3000) && !sectionMadeUp(sectionText(lines, s.section), s.rewrite))
       .map(s => ({ section: clip(s.section, 60), why: clip(s.why, 300), rewrite: clip(s.rewrite, 3000) }))
       .slice(0, 4),
   };
 }
+
+// Each line of a rewritten section against the whole section as it was.
+const sectionMadeUp = (section, rewrite) => rewrite.split('\n').some(line => unsupported(line, section, { results: !PLACEHOLDER.test(line) }).length > 0);
 
 // The text under a heading, up to the next heading-looking line, to check a section rewrite
 // against.
@@ -539,12 +545,14 @@ export function demoReview(input) {
   }, input);
 }
 
+// Words a posting starts sentences and headings with, which aren't tools.
+const PLAIN_WORDS = /^(We|You|Your|The|Our|This|That|In|An|And|To|With|For|If|It|As|At|By|On|Or|Is|A|I|About|Requirements?|Preferred|Required|Qualifications?|Responsibilities|Experience|Strong|Familiarity|Looking|Join|Bonus|Plus|What|Who|Nice|Must|Bachelor\S*|Master\S*|Degree|Intern|Engineer|Software|Developer|Frontend|Backend|Platform|Full|New|Bachelors?|BS|BA|MS|US|Build|Work|Skills?|Role|Team)$/i;
+
 export function demoFit({ resumeText, posting }) {
   // Words the posting writes like tools (capitalised or with . + #) that the resume never names.
-  const resume = loose(resumeText);
-  const terms = [...new Set(posting.match(/\b[A-Z][\w.+#-]*[\w+#]|\b\w+\.js\b/g) ?? [])].filter(t => t.length > 1 && !/^(We|You|The|Our|This|In|An|And|To|With|For|A|I)$/.test(t));
-  const have = terms.filter(t => resume.includes(loose(t)));
-  const missing = terms.filter(t => !resume.includes(loose(t)));
+  const terms = [...new Set(posting.match(/\b[A-Z][\w.+#-]*[\w+#]|\b\w+\.js\b/g) ?? [])].filter(t => t.length > 1 && !PLAIN_WORDS.test(t));
+  const have = terms.filter(t => hasTerm(resumeText, t));
+  const missing = terms.filter(t => !hasTerm(resumeText, t));
   const score = terms.length ? Math.round(30 + (have.length / terms.length) * 60) : 50;
   const bullets = demoBullets(resumeText);
   return checkFit({
@@ -557,9 +565,9 @@ export function demoFit({ resumeText, posting }) {
       missing.length ? `${missing[0]} is in the posting but nowhere in your resume.` : 'The summary is generic rather than written for this role.',
       'Skills are listed without showing where you used them.',
     ],
-    rewrites: bullets.filter(b => /\d/.test(b)).slice(0, 2).map(b => ({
-      from: b, to: `${b.replace(/\.$/, '')}${have[0] ? `, using ${have[0]}` : ''}`, why: have[0] ? `Names ${have[0]}, which this posting asks for.` : 'Puts the result first.',
-    })),
+    // "Cut load time by 45% by caching routes" -> "By caching routes, cut load time by 45%"
+    // would be no better, and adding the posting's words would be a lie: the demo has none.
+    rewrites: [],
     skipped: [],
   }, { resumeText, posting });
 }

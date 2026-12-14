@@ -132,11 +132,12 @@ test('tailoring keeps keywords from the posting, real bullets, sections the resu
   const posting = 'You will build REST APIs in Node.js with GraphQL. Experience with Kubernetes and Terraform is a plus. Agile teams.';
   const fit = ai.checkFit({
     score: 140, summary: 'Close.',
-    matched: ['REST APIs', 'Python'],
-    missingKeywords: ['Kubernetes', 'Node.js', 'GraphQL', 'Terraform', 'Agile', 'Rust'],
+    matched: ['REST APIs', 'Python', 'Form'],
+    missingKeywords: ['REST APIs', 'Kubernetes', 'Node.js', 'GraphQL', 'Terraform', 'Agile', 'Rust'],
     redFlags: ['No metrics on half the bullets', 'No cloud work', 'Generic skills line', 'A fourth'],
     rewrites: [
-      { from: 'Built a REST API used by 1,200 people', to: 'Built a Node.js REST API used by 1,200 people', why: 'Names Node.js' },
+      { from: 'Built a REST API used by 1,200 people', to: 'Launched a REST API used by 1,200 people', why: 'Stronger verb' },
+      { from: 'Built a REST API used by 1,200 people', to: 'Built a Node.js REST API used by 1,200 people', why: 'The resume never says Node.js' },
       { from: 'Fixed bugs', to: 'Fixed 30 bugs', why: 'Made up' },
       { from: 'Led a team of 40 engineers', to: 'Led a team', why: 'Not a line' },
     ],
@@ -150,7 +151,7 @@ test('tailoring keeps keywords from the posting, real bullets, sections the resu
   assert.deepEqual(fit.matched, ['REST APIs']);
   assert.deepEqual(fit.missingKeywords, ['Kubernetes', 'Node.js', 'GraphQL', 'Terraform', 'Agile']);
   assert.equal(fit.redFlags.length, 3);
-  assert.deepEqual(fit.rewrites.map(r => r.from), ['Built a REST API used by 1,200 people']);
+  assert.deepEqual(fit.rewrites.map(r => r.to), ['Launched a REST API used by 1,200 people']); // no tool the resume doesn't have
   assert.deepEqual(fit.skipped.map(x => x.section), ['Skills']);
   assert.equal(ai.matchOf(60), 'partial');
   assert.equal(ai.matchOf(20), 'weak');
@@ -175,12 +176,6 @@ test('demo answers pass the same checks', () => {
   const fit = ai.demoFit({ resumeText: text, posting: 'We want React, Node.js and Terraform experience.' });
   assert.deepEqual(fit.missingKeywords, ['Terraform']);
   assert.equal(fit.redFlags.length, 3);
-});
-
-test('a rewrite that adds a number the line did not have counts as made up', () => {
-  assert.equal(ai.addsNumbers('Built the sign-up page', 'Built the sign-up page, raising sign-ups by 40%'), true);
-  assert.equal(ai.addsNumbers('Cut load time by 40% across 3 pages', 'Across 3 pages, cut load time by 40%'), false);
-  assert.equal(ai.addsNumbers('Built the sign-up page', 'Built the sign-up page, raising sign-ups by [X%]'), false);
 });
 
 test('the review is told how applications went and the job descriptions you pasted, never your name', () => {

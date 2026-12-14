@@ -551,7 +551,7 @@ function openDrawer(app) {
     try {
       const { fit, ai } = await api('POST', `/api/applications/${a.id}/fit`);
       state.ai = ai;
-      $('#fit-result').innerHTML = fitHtml(fit, a.resumeVersion);
+      $('#fit-result').innerHTML = fitHtml(fit);
       $('#fit-left').textContent = aiLeftText(ai);
       btn.querySelector('span').textContent = 'Check fit again';
       load();

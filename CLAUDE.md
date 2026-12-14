@@ -54,10 +54,19 @@ defines (functions called later can use anything). D3 is served from `node_modul
   appear in the email; rules' offer/rejection override). `Store.matchApplication` files the email to an
   application. Without a Groq key everything falls back to rules.
 - **Resume insights' AI (`src/ai.js`).** nuj doesn't judge resumes itself: OpenAI writes the review (score, rubric,
-  XYZ bullet audit) and the tailoring (Check fit / Check a job), and `checkReview`/`checkFit` keep only what holds up
-  (quoted lines really in the resume, keywords really in the posting, no rewrite adding numbers). Only the outcome
+  XYZ bullet audit) and Check fit, and `checkReview`/`checkFit` keep only what holds up (quoted lines really in the
+  resume, keywords really in the posting, no rewrite saying more than its line: `unsupported` in `src/claims.js`).
+  A rewrite with a blank (`[X%]`) is never written into a resume: the page asks for the real number first. Only the outcome
   grouping in `src/insights.js` is worked out on the server. Sending OpenAI anything new means raising
   `CONSENT_VERSION` (everyone is asked again) and updating the consent dialog and privacy policy.
+- **Tailored resumes (`src/tailor.js`, `src/tailored.js`, `src/resumefile.js`).** `POST /api/tailored` answers 202 and
+  works in the background (`makeTailored`), broadcasting each step. The resume and My facts become numbered pieces
+  (`inventoryOf`); the AI returns lines with the pieces they rest on, never titles, employers or dates.
+  `checkTailored` sends unsupported lines back to the person's own words, `proofread` is a second AI read that goes
+  through the same checks, and `finish` fits the page by cutting the lowest-priority lines, never the 11 pt type. The
+  main resume is never changed. Files aren't stored: `buildFiles` makes them from the saved record each time and the
+  checklist is run on the files. Fonts are trimmed with `subset-font`, not pdf-lib's own subsetting, which silently
+  blanks most of Carlito's letters while the text still reads back; look at a rendered page after touching this.
 - **LaTeX resumes (`src/latex.js`, `src/compile.js`).** A version can keep `latex` (Jake's Resume format). Its text is
   always `latexToText(latex)` and its PDF is the LaTeX compiled (`saveLatex` saves all three together, after a compile
   worked), so edits and "Use this" change the LaTeX (`replaceItem`) and recompile. Compiling sends the LaTeX to

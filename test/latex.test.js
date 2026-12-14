@@ -64,6 +64,15 @@ test("without the AI, a resume's lines are sorted into Jake's sections by simple
   assert.deepEqual(r.sections[3].skills, [{ label: 'Languages', value: 'JavaScript, Python' }]);
 });
 
+test('a project whose tools have a line of their own is one project, and a city keeps its own name', () => {
+  const r = resumeFromLines(layoutLines('Sam Example\nEXPERIENCE\nAcme Data Club Austin, Texas\nLead May 2026 – Present\n• Ran it\nPROJECTS\nJob Tracker College Station, Texas\nNode.js, Express, PostgreSQL October 2026 – Present\n• Built it\nTrailhead, a trip planner (React, Node.js)\n• Built that too'));
+  assert.deepEqual([r.sections[0].entries[0].title, r.sections[0].entries[0].date], ['Acme Data Club', 'Austin, Texas']);
+  assert.deepEqual(r.sections[1].entries.map(e => [e.title, e.subtitle, e.location, e.tech]), [
+    ['Job Tracker', 'Node.js, Express, PostgreSQL', 'October 2026 – Present', ''],
+    ['Trailhead, a trip planner', '', '', 'React, Node.js'],
+  ]);
+});
+
 test("LaTeX's first error is told in its own words, with the line", () => {
   assert.deepEqual(firstError('This is pdfTeX\n./main.tex:42: Undefined control sequence.\nl.42 \\foo'), { message: 'Undefined control sequence.', line: 42 });
   assert.deepEqual(firstError('blah\n! Missing } inserted.\n<inserted text>\nl.7 x'), { message: 'Missing } inserted.', line: 7 });

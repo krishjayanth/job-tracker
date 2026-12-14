@@ -132,19 +132,48 @@ test('a suggested rewrite goes into the version text, keeping its bullet, and Un
   assert.equal((await call('GET', `/api/resume/${id}`)).body.text, done.body.before);
 });
 
-test('a job can be checked from the Resume page, and the answer is kept', async () => {
+test('a job description becomes a finished resume, saved, downloaded and linked to its application', async () => {
+  const posting = 'Contoso is hiring a Platform Intern to work on AWS, Terraform and Kubernetes with React. US citizenship required.';
+  const before = (await call('GET', '/api/resume')).body;
+  const master = (await call('GET', `/api/resume/${before.insights.currentId}`)).body.text;
+  assert.equal((await call('POST', '/api/tailored', { posting })).status, 403); // asked first
   await call('POST', '/api/insights/consent', { allow: true });
-  assert.equal((await call('POST', '/api/insights/fit', { posting: 'too short' })).status, 400);
-  const posting = 'We are hiring an intern who knows React, TypeScript and Kubernetes to build our web app.';
-  const { status, body } = await call('POST', '/api/insights/fit', { posting });
-  assert.equal(status, 200);
-  assert.ok(['strong', 'partial', 'weak'].includes(body.jobFit.match));
-  assert.ok(Number.isInteger(body.jobFit.score));
-  assert.equal(body.jobFit.redFlags.length, 3);
-  assert.equal((await call('POST', '/api/insights/fit', { posting })).body.cached, true);
-  assert.equal((await call('GET', '/api/resume')).body.jobFit.posting, posting);
-  await call('DELETE', '/api/insights/fit');
-  assert.equal((await call('GET', '/api/resume')).body.jobFit, null);
+  assert.equal((await call('POST', '/api/tailored', { posting: 'Too short' })).status, 400);
+  assert.equal((await call('POST', '/api/tailored', { posting, url: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await call('PUT', '/api/facts', { facts: [{ text: 'Presented Campus Market to 40 students', about: 'Campus Market', always: true }], keep: [] })).status, 200);
+
+  const made = await call('POST', '/api/tailored', { posting, company: 'Contoso', role: 'Platform Intern' });
+  assert.equal(made.status, 202);
+  const { id } = made.body;
+  let record;
+  for (let i = 0; i < 100; i++) {
+    record = (await call('GET', `/api/tailored/${id}`)).body;
+    if (record.state !== 'working') break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(record.state, 'ready', record.error);
+  assert.equal(record.checks.find(c => c.id === 'always').status, 'pass');
+  assert.match(record.eligibility[0].text, /citizenship/);
+  assert.equal((await call('GET', `/api/resume/${before.insights.currentId}`)).body.text, master, 'the main resume is never changed');
+
+  for (const [kind, start] of [['pdf', '%PDF'], ['docx', 'PK']]) {
+    const res = await fetch(`${BASE}/api/tailored/${id}/${kind}`);
+    assert.match(res.headers.get('content-disposition'), new RegExp(`attachment.*Contoso\\.${kind}`));
+    assert.ok(Buffer.from(await res.arrayBuffer()).toString('latin1').startsWith(start));
+  }
+  const line = record.doc.sections.flatMap(s => s.entries.flatMap(e => e.bullets))[0];
+  assert.equal((await call('PATCH', `/api/tailored/${id}`, { op: 'edit', id: line.id, text: 'Now [N] times better' })).status, 400);
+  assert.equal((await call('PATCH', `/api/tailored/${id}`, { op: 'remove', id: line.id })).status, 200);
+  assert.equal((await call('GET', `/api/tailored/${id}`)).body.canUndo, true);
+
+  const applied = (await call('POST', `/api/tailored/${id}/application`)).body.id;
+  assert.equal((await call('POST', `/api/tailored/${id}/application`)).body.id, applied, 'only added once');
+  const app = async () => (await call('GET', '/api/state')).body.applications.find(a => a.id === applied);
+  assert.deepEqual([(await app()).company, (await app()).tailoredId, (await app()).resumeId], ['Contoso', id, before.insights.currentId]);
+  await call('DELETE', `/api/tailored/${id}`);
+  assert.equal((await app()).tailoredId, undefined);
+  assert.equal((await call('GET', `/api/tailored/${id}/pdf`)).status, 404);
+  await call('DELETE', `/api/applications/${applied}`);
 });
 
 test('deleting a version says where its applications go', async () => {
@@ -211,13 +240,17 @@ test('the edited PDF needs a changed line and where it sits, and says no plainly
 test('a rewrite of a bullet that wrapped onto a second line replaces both lines', async () => {
   const text = 'Experience\n• Ran 15 end-to-end tests on every pull request by setting up automated\nregression testing across FastAPI and React\n• Cut API calls 40% with Redis';
   const { body: v } = await call('POST', '/api/resume', { name: 'Wrapped', text });
+  // A blank is for the person to fill in: it can't go into a resume as it is.
+  const blank = await call('POST', `/api/resume/${v.id}/rewrite`, { from: 'Cut API calls 40% with Redis', to: 'Cut API calls by [X%] with Redis' });
+  assert.equal(blank.status, 400);
+  assert.match(blank.body.error, /real number/);
   const done = await call('POST', `/api/resume/${v.id}/rewrite`, {
     from: 'Ran 15 end-to-end tests on every pull request by setting up automated regression testing across FastAPI and React',
-    to: 'Caught [N] bugs before release by running 15 end-to-end tests on every pull request',
+    to: 'Caught 12 bugs before release by running 15 end-to-end tests on every pull request',
   });
   assert.equal(done.status, 200);
   assert.equal((await call('GET', `/api/resume/${v.id}`)).body.text,
-    'Experience\n• Caught [N] bugs before release by running 15 end-to-end tests on every pull request\n• Cut API calls 40% with Redis');
+    'Experience\n• Caught 12 bugs before release by running 15 end-to-end tests on every pull request\n• Cut API calls 40% with Redis');
   await call('DELETE', `/api/resume/${v.id}`);
 });
 

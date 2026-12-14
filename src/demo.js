@@ -293,3 +293,12 @@ export function buildDemoFeedback(now = Date.now()) {
     ],
   }];
 }
+
+// A few facts for Jordan's My facts, so a tailored resume in the demo has something to add.
+export const demoFacts = () => ({
+  facts: [
+    { id: 'demo-fact-1', about: 'Campus Market', text: 'Added search filters that 70% of shoppers use', who: 'me', always: false },
+    { id: 'demo-fact-2', about: 'Campus Market', text: 'Won second place out of 24 teams at the campus hackathon with a team of 3', who: 'team', always: false },
+  ],
+  keep: [],
+});
