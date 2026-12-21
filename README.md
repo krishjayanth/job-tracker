@@ -224,8 +224,9 @@ stateDiagram-v2
   hiring-software vendor, and the rules' rejection and offer checks override the model.
   ([`src/classify.js`](src/classify.js))
 - **Graceful degradation.** Groq's free tier allows about 8K tokens a minute. Requests are kept lean (an excerpt of
-  the email; `GROQ_REASONING_EFFORT` trades accuracy for tokens) and rate limits back off. When the wait is too long, that email falls back to
-  the rules, so a sync never stalls. ([`src/groq.js`](src/groq.js))
+  the email; `GROQ_REASONING_EFFORT` trades accuracy for tokens) and spaced to fit what Groq says is left ([`src/pace.js`](src/pace.js)). A sync never waits for it: an email there's no room for
+  is filed by the rules straight away and joins a saved list, which the AI works through as the limits allow, keeping
+  hand edits ([`src/reread.js`](src/reread.js)). The dashboard estimates the time left for both.
 - **Resumable, quota-aware sync.** Each processed message is recorded right away, so an interrupted sync picks up
   where it stopped. The sync window only advances once the backlog is cleared, and Gmail calls are paced with
   exponential backoff on 429s. ([`src/gmail.js`](src/gmail.js))
@@ -352,6 +353,8 @@ also shows how often people fix sorting across all accounts.
 | [`src/classify.js`](src/classify.js) | The sorting steps: job check, Groq or rules, merging the two |
 | [`src/jobcheck.js`](src/jobcheck.js) | Is an email about a job? Hiring-software senders, job and non-job wording |
 | [`src/groq.js`](src/groq.js) | Groq client: the job check, the full read, and picking between applications |
+| [`src/pace.js`](src/pace.js) | Keeping within Groq's limits: spacing requests, pausing, and estimating the time left |
+| [`src/reread.js`](src/reread.js) | Emails waiting for the AI, and putting its later reading in place of the rules' |
 | [`src/reports.js`](src/reports.js) | Problem reports people send, for the owner |
 | [`src/errors.js`](src/errors.js) | Error log for the owner's Developer page: grouped, counted, no email addresses |
 | [`src/feedback.js`](src/feedback.js) | "How's nuj going?" questions the owner sends, and the answers |

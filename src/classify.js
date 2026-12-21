@@ -1,5 +1,5 @@
 import { classifyWithRules, resolveCompanyName, stripJobId, extractDeadline, extractInterviewTime, rejectionWords, carriesNews, AI_INTERVIEW, LIVE_INTERVIEW } from './rules.js';
-import { classifyWithGroq, isJobEmailWithGroq, MODEL } from './groq.js';
+import { classifyWithGroq, isJobEmailWithGroq, groqDown, MODEL } from './groq.js';
 import { jobSignal, senderAddress, courtesyNote } from './jobcheck.js';
 import { recordError } from './errors.js';
 import { endOfDayIn } from './zones.js';
@@ -93,8 +93,10 @@ export function mergeWithRules(llm, rules, email, { timeZone } = {}) {
 //   3. the full read (Groq, cross-checked by the rules), or the rules alone.
 // Which application it belongs to is settled afterwards, in gmail.js.
 // `self` is your own address: an email you sent (a reply to a recruiter) is never filed.
+// `wait`: whether to wait a little for room in Groq's limits. `onLimited` runs when the rules
+// had to read the email because Groq had no room or was down, so it can be read again later.
 // `timeZone` is yours: deadlines in the email are read as times where you are.
-export async function classify(email, { groq = null, self = null, onKeyRejected, userId = null, timeZone } = {}) {
+export async function classify(email, { groq = null, self = null, onKeyRejected, userId = null, timeZone, wait, onLimited } = {}) {
   if (self && senderAddress(email.from) === self.trim().toLowerCase()) return null;
   const signal = jobSignal(email);
   if (signal.verdict === 'not_job') return null;
@@ -106,17 +108,18 @@ export async function classify(email, { groq = null, self = null, onKeyRejected,
   if (groq) {
     try {
       if (signal.verdict === 'unsure') {
-        const isJob = await isJobEmailWithGroq(groq, email);
+        const isJob = await isJobEmailWithGroq(groq, email, { userId, wait });
         if (isJob === false) return null;
         gateSaidJob = isJob === true;
       }
-      const llm = await classifyWithGroq(groq, email);
+      const llm = await classifyWithGroq(groq, email, { wait, onLimited });
       if (llm) result = mergeWithRules(llm, classifyWithRules(email), email, { timeZone });
     } catch (err) {
       if (err.status === 401 || err.status === 403) onKeyRejected?.();
       else {
         console.warn(`[classify] Groq call failed, using rules: ${err.message}`);
         recordError('groq', err, { userId, level: 'warning', detail: 'Read with the rules instead' });
+        if (groqDown(err)) onLimited?.();
       }
     }
   }

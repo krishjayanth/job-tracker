@@ -18,6 +18,14 @@ test('the same problem with different numbers is one group, counted', async () =
   assert.equal(g.samples.length, 3);
 });
 
+test("Groq's limit messages are one group whatever the numbers, wait and account", () => {
+  const said = (org, used, wait) => `429 {"error":{"message":"Rate limit reached for model \`openai/gpt-oss-20b\` in organization \`${org}\` service tier \`on_demand\` on tokens per minute (TPM): Limit 8000, Used ${used}, Requested 2193. Please try again in ${wait}. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing","type":"tokens","code":"rate_limit_exceeded"}}`;
+  const first = fingerprint('groq', said('org_01abc2def', 5081, '4.515s'));
+  for (const other of [said('org_01xyz9', 976, '255ms'), said('org_01abc2def', 6108, '2.242499999s'), said('org_7q', 7000, '14m24s')]) {
+    assert.equal(fingerprint('groq', other), first);
+  }
+});
+
 test('the same message from a different source is a different group', () => {
   assert.notEqual(fingerprint('sync', 'socket hang up'), fingerprint('server', 'socket hang up'));
   assert.equal(fingerprint('sync', 'Request failed with status code 503'), fingerprint('sync', 'Request failed with status code 502'));

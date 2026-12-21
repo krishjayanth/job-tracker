@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeWithRules, classifyWithRules, classify } from '../src/classify.js';
-import { GATE_MODEL, MODEL, pickApplicationWithGroq, isJobEmailWithGroq, gateModel, resetGateModelForTests } from '../src/groq.js';
+import { GATE_MODEL, MODEL, pickApplicationWithGroq, isJobEmailWithGroq, gateModel, resetGateModelForTests, classifyWithGroq } from '../src/groq.js';
+import { retryAfterSeconds } from '../src/pace.js';
 
 const email = { from: 'Relecloud <noreply@hirevue.com>', subject: 'Relecloud interview invitation', date: '2026-10-01T12:00:00.000Z',
   body: 'Hi, thanks for applying to Relecloud. Please complete your HireVue interview. Requisition ID: R-12345.' };
@@ -257,4 +258,61 @@ test('pipeline: an interview email gives the interview time, not a deadline', as
   assert.equal(read.stage, 'interview');
   assert.equal(read.deadline, '');
   assert.equal(read.interviewAt, '2026-12-14T19:00:00.000Z');
+});
+
+// The shape groq-sdk throws: its headers are a Headers object.
+const tooMany = (retryAfter, message = 'Rate limit reached') =>
+  Object.assign(new Error(message), { status: 429, headers: new Headers(retryAfter == null ? {} : { 'retry-after': String(retryAfter) }) });
+
+test("Groq's wait is read from its headers, or from its message without them", () => {
+  assert.equal(retryAfterSeconds(tooMany(864)), 864);
+  assert.equal(retryAfterSeconds(tooMany(null, 'Please try again in 14m24s. Need more')), 864);
+  assert.equal(retryAfterSeconds(tooMany(null, 'Please try again in 19m5.664s.')), 1146);
+  assert.equal(retryAfterSeconds(tooMany(null, 'Please try again in 1h2m3s.')), 3723);
+  assert.equal(retryAfterSeconds(tooMany(null, 'Please try again in 682.5ms.')), 1);
+  assert.equal(retryAfterSeconds(tooMany(null)), 10);
+});
+
+test("when a day's Groq limit is used up, the rules read the emails and Groq isn't asked again until it's over", async () => {
+  let calls = 0;
+  const groq = { chat: { completions: { create: async () => { calls++; throw tooMany(864); } } } };
+  const mail = { from: 'Contoso <no-reply@us.greenhouse-mail.io>', subject: 'Thank you for applying to Contoso', date: '2026-10-01T12:00:00Z', body: 'Thank you for applying to Contoso for the Data Analyst Intern role. We received your application.' };
+  assert.equal((await classify(mail, { groq })).stage, 'applied');
+  assert.equal(calls, 1);
+  assert.equal((await classify(mail, { groq })).stage, 'applied');
+  assert.equal(await isJobEmailWithGroq(groq, mail), undefined);
+  assert.equal(await pickApplicationWithGroq(groq, mail, []), -1);
+  assert.equal(calls, 1);
+});
+
+test('a short Groq limit is waited out, and the rules take over if it goes on', async () => {
+  const mail = { from: 'a@b.example', subject: 'Hi', date: '2026-10-01T12:00:00Z', body: 'Hello' };
+  let calls = 0;
+  const recovers = { chat: { completions: { create: async () => {
+    if (++calls < 3) throw tooMany(0);
+    return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ is_job_application_email: true, stage: 'applied', company: 'Contoso', role: '', job_id: '', deadline: '', summary: '', confidence: 'high', reasoning: '' }) } }] };
+  } } } };
+  assert.equal((await classifyWithGroq(recovers, mail)).company, 'Contoso');
+  assert.equal(calls, 3);
+  calls = 0;
+  const stuck = { chat: { completions: { create: async () => { calls++; throw tooMany(0); } } } };
+  assert.equal(await classifyWithGroq(stuck, mail), undefined);
+  assert.equal(calls, 3);
+});
+
+test("a separate job-check model that's out for the day doesn't stop the main model", async () => {
+  resetGateModelForTests('small-model');
+  try {
+    const calls = [];
+    const groq = { chat: { completions: { create: async req => {
+      calls.push(req.model);
+      if (req.model === 'small-model') throw tooMany(864);
+      return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(fullRead) } }] };
+    } } } };
+    await classify(vague, { groq });
+    await classify(vague, { groq });
+    assert.deepEqual(calls, ['small-model', MODEL, MODEL]);
+  } finally {
+    resetGateModelForTests();
+  }
 });

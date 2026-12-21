@@ -345,7 +345,7 @@ function keepTypedInterviews(db) {
 
 // ---- re-scan support: keep what you changed by hand ---------------------------
 
-const userEdited = a =>
+export const userEdited = a =>
   a.events.some(e => e.manual) || a.renamed || a.notes || a.url || a.edited ||
   a.manualDeadline || a.deadlineDone || a.notifiedDeadline || a.manualInterview || a.resumeId || a.posting || a.tailoredId;
 
