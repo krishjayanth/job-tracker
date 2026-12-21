@@ -98,18 +98,35 @@ function drawBanners() {
   $('#banner').innerHTML = shown.slice(0, 3).map(b => b.html).join('');
 }
 
+// "About 25 minutes left": rough on purpose, since it depends on how Gmail and Groq go.
+function timeLeft(seconds) {
+  if (seconds == null) return '';
+  const about = (n, unit) => `About ${n} ${unit}${n === 1 ? '' : 's'} left`;
+  if (seconds < 50) return 'Less than a minute left';
+  if (seconds < 55 * 60) return about(Math.max(1, Math.round(seconds / 60)), 'minute');
+  if (seconds < 22 * 3600) return about(Math.max(1, Math.round(seconds / 3600)), 'hour');
+  return about(Math.max(1, Math.round(seconds / 86400)), 'day');
+}
+
+// A few emails waiting for the AI are read before anyone notices; more than this get a card.
+const AI_CARD_FROM = 10;
+
 // The first sync and full re-scans can take minutes, so they get a card on the page
 // with how far along they are; everyday syncs stay a line in the top bar. The card is
 // built once and then only its numbers change, so the bar glides from one count to the
 // next instead of being redrawn, and a screen reader isn't read the whole card again on
 // every live update. It goes away when the re-scan finishes or fails (progress is null).
+// The same card then shows the AI going over the emails Groq's limits had no room for.
 function renderProgress() {
   const g = state.gmail;
   const p = g.progress;
   const el = $('#sync-progress');
   const big = p && (p.mode === 'rescan' || !g.lastSync);
-  el.hidden = !big;
-  if (!big) { el.replaceChildren(); return; }
+  const ai = !big && g.waitingForAi?.total >= AI_CARD_FROM ? g.waitingForAi : null;
+  el.hidden = !big && !ai;
+  if (el.hidden) { el.replaceChildren(); return; }
+  const done = ai ? ai.total - ai.left : p.done;
+  const total = ai ? ai.total : p.total;
   if (!el.firstChild) {
     el.innerHTML = `
       <div class="sync-progress-head">
@@ -119,10 +136,13 @@ function renderProgress() {
       <div class="progress-track" role="progressbar" aria-label="Emails read" aria-valuemin="0"><span></span></div>
       <p class="sync-progress-note"></p>`;
   }
-  const title = p.mode === 'rescan' ? 'Re-scanning your emails' : 'Reading your inbox for the first time';
-  const count = p.total ? `${p.done} of ${p.total} emails · ${Math.floor((p.done / p.total) * 100)}%` : 'Finding your application emails…';
+  const title = ai ? 'The AI is double-checking your emails' : p.mode === 'rescan' ? 'Re-scanning your emails' : 'Reading your inbox for the first time';
+  const left = timeLeft((ai || p).secondsLeft);
+  const count = total ? `${done} of ${total} emails${left ? ` · ${left}` : ''}` : 'Finding your application emails…';
   const found = state.applications.length;
-  const note = `${found ? `${found} ${found === 1 ? 'application' : 'applications'} found so far. They appear below as they're found.` : "Applications appear below as they're found."} You can leave this page; it carries on.`;
+  const note = ai
+    ? "Your applications are already here. Some details may change as the AI reads each email, as fast as Groq's limits allow. What you've changed yourself stays. You can leave this page; it carries on."
+    : `${found ? `${found} ${found === 1 ? 'application' : 'applications'} found so far. They appear below as they're found.` : "Applications appear below as they're found."} You can leave this page; it carries on.`;
   // Only touched when they change. The count isn't a live region here: the top bar's status
   // line already says it, and reading it out twice every update would be noise.
   const set = (sel, text) => { const n = el.querySelector(sel); if (n.textContent !== text) n.textContent = text; };
@@ -131,16 +151,16 @@ function renderProgress() {
   set('.sync-progress-note', note);
   const track = el.querySelector('.progress-track');
   // Until Gmail says how many there are, the bar shows it's working rather than a made-up amount.
-  track.classList.toggle('counting', !p.total);
-  if (p.total) {
-    track.setAttribute('aria-valuemax', p.total);
-    track.setAttribute('aria-valuenow', p.done);
-    track.setAttribute('aria-valuetext', `${p.done} of ${p.total} emails`);
+  track.classList.toggle('counting', !total);
+  if (total) {
+    track.setAttribute('aria-valuemax', total);
+    track.setAttribute('aria-valuenow', done);
+    track.setAttribute('aria-valuetext', `${done} of ${total} emails`);
   } else {
     for (const a of ['aria-valuemax', 'aria-valuenow']) track.removeAttribute(a);
     track.setAttribute('aria-valuetext', 'Finding your application emails');
   }
-  track.firstElementChild.style.width = p.total ? `${(p.done / p.total) * 100}%` : '';
+  track.firstElementChild.style.width = total ? `${(done / total) * 100}%` : '';
 }
 
 // Settings: Gmail, AI sorting, ignored senders, help and account in one place.

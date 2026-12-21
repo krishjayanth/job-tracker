@@ -3,6 +3,7 @@
 // sorted by the built-in rules. Default model: openai/gpt-oss-20b, with strict JSON-schema output.
 import Groq from 'groq-sdk';
 import { recordError } from './errors.js';
+import { readyIn, sending, answered, refused, secondsToRead } from './pace.js';
 
 export const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 export const SERVER_KEY = process.env.GROQ_API_KEY || '';
@@ -12,7 +13,8 @@ export const SERVER_KEY = process.env.GROQ_API_KEY || '';
 // tricky emails noticeably better; set GROQ_REASONING_EFFORT=low to spend fewer tokens.
 const MAX_BODY_CHARS = 3_500;
 const REASONING_EFFORT = process.env.GROQ_REASONING_EFFORT || 'medium';
-const MAX_WAIT_SECONDS = 60; // longer than this and we use the rules for this email instead
+const MAX_WAIT_SECONDS = 60; // longer than this and the email waits for a later sync
+const MAX_ATTEMPTS = 3;
 
 // One client per key, reused across syncs.
 const clients = new Map();
@@ -82,6 +84,42 @@ Then fill in:
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// ---- asking, within Groq's limits --------------------------------------------------
+// About what a request counts as: its text, and room to think and answer.
+const tokensIn = req => Math.ceil(req.messages.reduce((n, m) => n + m.content.length, 0) / 3.5) + 800;
+
+// The answer, or null when Groq has no room for it (see pace.js). With `wait`, a short wait
+// is waited out; without, it's asked only if it can go now. `onLimited` hears about a null.
+async function ask(client, req, { wait = true, onLimited } = {}) {
+  const tokens = tokensIn(req);
+  for (let attempt = 1; ; attempt++) {
+    const seconds = readyIn(client, req.model, tokens);
+    if (seconds > (wait ? MAX_WAIT_SECONDS : 0)) break;
+    if (seconds > 0) await sleep(seconds * 1000 + 250);
+    sending(client, req.model, tokens);
+    try {
+      const call = client.chat.completions.create(req);
+      const { data, response } = call.withResponse ? await call.withResponse() : { data: await call };
+      answered(client, req.model, response?.headers, data.usage);
+      return data;
+    } catch (err) {
+      if (err.status !== 429) throw err;
+      const seconds = refused(client, req.model, err);
+      // Expected on the free plan and made up for later, so it isn't an error to look into.
+      if (seconds > MAX_WAIT_SECONDS) console.log(`[groq] limit reached; asking again in ${Math.round(seconds)}s`);
+      if (!wait || attempt >= MAX_ATTEMPTS) break;
+    }
+  }
+  onLimited?.();
+  return null;
+}
+
+// About how long the AI needs for this many emails, in seconds.
+export const secondsToReadWithGroq = (client, emails) => secondsToRead(client, MODEL, emails);
+
+// Groq itself being down or out of reach, rather than refusing this one email.
+export const groqDown = err => err.status >= 500 || err instanceof Groq.APIConnectionError;
+
 // ---- is this about a job at all? -------------------------------------------------
 // Only asked when the free checks can't tell (see jobcheck.js). A short excerpt and little
 // thinking, so it costs a fraction of the full read and saves that read entirely for the
@@ -106,10 +144,10 @@ export function resetGateModelForTests(model = GATE_MODEL) { configured = model;
 // low effort and room to finish, where a small plain model needs only a few tokens.
 const thinks = model => model === MODEL || /gpt-oss|qwen3|deepseek-r1/i.test(model);
 
-export async function isJobEmailWithGroq(client, { from, subject, body }) {
+export async function isJobEmailWithGroq(client, { from, subject, body }, { userId = null, wait } = {}) {
   const model = gateModel();
   try {
-    const res = await client.chat.completions.create({
+    const res = await ask(client, {
       model,
       temperature: 0,
       ...(thinks(model) ? { reasoning_effort: 'low', max_completion_tokens: 400 } : { max_completion_tokens: 60 }),
@@ -118,7 +156,8 @@ export async function isJobEmailWithGroq(client, { from, subject, body }) {
         { role: 'system', content: GATE_SYSTEM },
         { role: 'user', content: `From: ${from}\nSubject: ${subject}\n\n${body.slice(0, 700)}` },
       ],
-    });
+    }, { wait });
+    if (!res) return undefined;
     const out = JSON.parse(res.choices[0]?.message?.content || '{}');
     return typeof out.job === 'boolean' ? out.job : undefined;
   } catch (err) {
@@ -127,12 +166,10 @@ export async function isJobEmailWithGroq(client, { from, subject, body }) {
       gateGone = true;
       console.warn(`[groq] ${model} isn't available; the job check uses ${MODEL} instead`);
       recordError('groq', `${model} isn't available on Groq; the job check uses ${MODEL} instead. Set GROQ_GATE_MODEL to another model from Groq's list, or remove it to use ${MODEL}`, { level: 'warning' });
-      return isJobEmailWithGroq(client, { from, subject, body });
+      return isJobEmailWithGroq(client, { from, subject, body }, { userId, wait });
     }
-    if (err.status !== 429) {
-      console.warn(`[groq] job check failed: ${err.message}`);
-      recordError('groq', err, { level: 'warning', detail: 'The job check; the full read decided instead' });
-    }
+    console.warn(`[groq] job check failed: ${err.message}`);
+    recordError('groq', err, { userId, level: 'warning', detail: 'The job check; the full read decided instead' });
     return undefined;
   }
 }
@@ -148,11 +185,11 @@ const PICK_SCHEMA = {
 };
 
 // Returns the index into `candidates`, or -1 when it can't tell (or Groq can't answer now).
-export async function pickApplicationWithGroq(client, { from, subject, body }, candidates) {
+export async function pickApplicationWithGroq(client, { from, subject, body }, candidates, { userId = null, wait, onLimited } = {}) {
   const list = candidates.map((a, i) =>
     `${i}. ${a.role || 'role unknown'}${a.jobId ? ` (job ID ${a.jobId})` : ''}, status ${a.status}, applied ${a.appliedAt.slice(0, 10)}; emails: ${a.subjects.join(' | ') || 'none'}`).join('\n');
   try {
-    const res = await client.chat.completions.create({
+    const res = await ask(client, {
       model: MODEL,
       temperature: 0,
       reasoning_effort: 'low',
@@ -162,16 +199,15 @@ export async function pickApplicationWithGroq(client, { from, subject, body }, c
         { role: 'system', content: 'A job seeker has several applications at the same company. Decide which one this email is about, using the role, job ID, dates and the subjects of earlier emails. Reply with the number of the application, or -1 if the email could be about more than one of them.' },
         { role: 'user', content: `Applications:\n${list}\n\nEmail:\nFrom: ${from}\nSubject: ${subject}\n\n${body.slice(0, 1500)}` },
       ],
-    });
+    }, { wait, onLimited });
+    if (!res) return -1;
     const out = JSON.parse(res.choices[0]?.message?.content || '{}');
     const i = Number.isInteger(out.choice) ? out.choice : -1;
     return i >= 0 && i < candidates.length && out.confidence !== 'low' ? i : -1;
   } catch (err) {
     if (err.status === 401 || err.status === 403) throw err;
-    if (err.status !== 429) {
-      console.warn(`[groq] picking an application failed: ${err.message}`);
-      recordError('groq', err, { level: 'warning', detail: 'Picking between applications; left for the person to check' });
-    }
+    console.warn(`[groq] picking an application failed: ${err.message}`);
+    recordError('groq', err, { userId, level: 'warning', detail: 'Picking between applications; left for the person to check' });
     return -1;
   }
 }
@@ -180,45 +216,32 @@ export async function pickApplicationWithGroq(client, { from, subject, body }, c
 
 // Returns {isJob, stage, company, role, jobId, deadline, summary, confidence, reasoning},
 // or undefined when Groq can't answer now.
-export async function classifyWithGroq(client, { from, subject, date, body }, attempt = 0) {
+export async function classifyWithGroq(client, { from, subject, date, body }, { wait, onLimited } = {}) {
   if (!client) return undefined;
-  try {
-    const res = await client.chat.completions.create({
-      model: MODEL,
-      temperature: 0,
-      reasoning_effort: REASONING_EFFORT,
-      max_completion_tokens: 2048,
-      response_format: { type: 'json_schema', json_schema: { name: 'application_email', strict: true, schema: SCHEMA } },
-      messages: [
-        { role: 'system', content: SYSTEM },
-        { role: 'user', content: `From: ${from}\nDate: ${date}\nSubject: ${subject}\n\n${body.slice(0, MAX_BODY_CHARS)}` },
-      ],
-    });
-    const choice = res.choices[0];
-    if (choice.finish_reason !== 'stop' || !choice.message.content) return undefined;
-    const out = JSON.parse(choice.message.content);
-    return {
-      isJob: out.is_job_application_email,
-      stage: out.stage,
-      company: out.company.trim(),
-      role: out.role.trim(),
-      jobId: out.job_id.trim(),
-      deadline: out.deadline.trim(),
-      summary: out.summary.trim(),
-      confidence: out.confidence,
-      reasoning: out.reasoning.trim(),
-    };
-  } catch (err) {
-    if (err.status === 429 && attempt === 0) {
-      const wait = Number(err.headers?.['retry-after'] ?? 10);
-      if (wait <= MAX_WAIT_SECONDS) {
-        await sleep(wait * 1000 + 500);
-        return classifyWithGroq(client, { from, subject, date, body }, 1);
-      }
-      console.warn(`[groq] rate limited for ${wait}s; using rules for this email`);
-      recordError('groq', `Rate limited for ${wait}s; read with the rules instead`, { level: 'warning' });
-      return undefined;
-    }
-    throw err;
-  }
+  const res = await ask(client, {
+    model: MODEL,
+    temperature: 0,
+    reasoning_effort: REASONING_EFFORT,
+    max_completion_tokens: 2048,
+    response_format: { type: 'json_schema', json_schema: { name: 'application_email', strict: true, schema: SCHEMA } },
+    messages: [
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: `From: ${from}\nDate: ${date}\nSubject: ${subject}\n\n${body.slice(0, MAX_BODY_CHARS)}` },
+    ],
+  }, { wait, onLimited });
+  if (!res) return undefined;
+  const choice = res.choices[0];
+  if (choice.finish_reason !== 'stop' || !choice.message.content) return undefined;
+  const out = JSON.parse(choice.message.content);
+  return {
+    isJob: out.is_job_application_email,
+    stage: out.stage,
+    company: out.company.trim(),
+    role: out.role.trim(),
+    jobId: out.job_id.trim(),
+    deadline: out.deadline.trim(),
+    summary: out.summary.trim(),
+    confidence: out.confidence,
+    reasoning: out.reasoning.trim(),
+  };
 }

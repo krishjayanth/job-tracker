@@ -4,7 +4,8 @@ import { google } from 'googleapis';
 import { refresh, newId, normalizeCompany, getKv, setKv, deleteKv } from './store.js';
 import { classify } from './classify.js';
 import { HIRING_SENDERS } from './jobcheck.js';
-import { pickApplicationWithGroq } from './groq.js';
+import { pickApplicationWithGroq, secondsToReadWithGroq } from './groq.js';
+import { waitForAi, doneWaiting, clearWaiting, applyReading, settleReading } from './reread.js';
 import { recordError } from './errors.js';
 import { EXPIRED } from './accounts.js';
 import { encrypt, decrypt } from './secrets.js';
@@ -141,6 +142,8 @@ function isRateLimit(err) {
     (status === 403 && (reasons.some(r => /rateLimitExceeded|quotaExceeded/.test(r)) || /quota exceeded/i.test(err.message)));
 }
 
+const isGone = err => Number(err.code ?? err.status ?? err.response?.status) === 404;
+
 export const isInvalidGrant = err => err.message === 'invalid_grant' || err.response?.data?.error === 'invalid_grant';
 
 async function withRetry(fn, attempts = 6) {
@@ -158,6 +161,16 @@ async function withRetry(fn, attempts = 6) {
 
 class Stopped extends Error {}
 
+const emailFrom = msg => ({
+  from: header(msg, 'From'),
+  subject: header(msg, 'Subject'),
+  date: new Date(Number(msg.internalDate)).toISOString(),
+  body: bodyText(msg.payload),
+});
+
+// Fetching an email and filing it by the rules, until this scan has timed its own.
+const SECONDS_PER_EMAIL = 0.5;
+
 const RESCAN_BACKUP = 'db_before_rescan';
 
 // One person's Gmail connection and syncing. `user` supplies their tracker (store)
@@ -171,6 +184,8 @@ export class Mailbox {
     this.syncing = null;
     this.progress = null; // { mode: 'sync' | 'rescan', done, total } while working
     this.appProgress = new Map(); // application id -> { done, total } while its emails are re-read
+    this.scanStart = null; // { at, done } when this scan's emails were counted, for the time left
+    this.catchingUp = null; // the AI reading emails that were waiting for it
     this.stopped = false;
     this.onProgress = () => {};
   }
@@ -255,7 +270,7 @@ export class Mailbox {
 
   // Reading Gmail right now (a sync, a re-scan, or one application's emails again).
   busy() {
-    return Boolean(this.syncing || this.progress || this.appProgress.size);
+    return Boolean(this.syncing || this.progress || this.appProgress.size || this.catchingUp);
   }
 
   isRescanning() {
@@ -267,6 +282,7 @@ export class Mailbox {
   sync() {
     if (!this.syncing) {
       this.syncing = this.drain({ mode: 'sync' }).finally(() => { this.syncing = null; this.progress = null; });
+      this.syncing.then(() => this.catchUp(), () => {});
     }
     return this.syncing;
   }
@@ -299,6 +315,7 @@ export class Mailbox {
         .map(a => refresh({ ...a, events: a.events.filter(e => e.manual || !e.messageId) }));
       db.processed = {};
       db.lastSync = null;
+      clearWaiting(db);
       store.save();
 
       try {
@@ -318,6 +335,7 @@ export class Mailbox {
       }
     })();
     this.syncing = job.finally(() => { this.syncing = null; this.progress = null; });
+    this.syncing.then(() => this.catchUp(), () => {});
     return this.syncing;
   }
 
@@ -348,24 +366,16 @@ export class Mailbox {
     for (const e of emails) {
       const { data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id: e.messageId, format: 'full' }));
       await sleep(REQUEST_GAP_MS);
-      const result = await classify({
-        from: header(msg, 'From'),
-        subject: header(msg, 'Subject'),
-        date: new Date(Number(msg.internalDate)).toISOString(),
-        body: bodyText(msg.payload),
-      }, this.readingOptions());
+      let limited = false;
+      const result = await classify(emailFrom(msg), { ...this.readingOptions(), onLimited: () => { limited = true; } });
+      if (limited) waitForAi(this.user.store.db, e.messageId); else doneWaiting(this.user.store.db, e.messageId);
       // Counted once it's read, like a full re-scan. Few emails, so each one is told.
       const progress = this.appProgress.get(app.id);
       if (progress) { progress.done++; this.onProgress(); }
       if (!result) { notJob++; continue; }
       const before = JSON.stringify([e.stage, e.deadline, e.interviewAt, e.summary]);
-      e.stage = result.stage;
-      for (const key of ['deadline', 'interviewAt', 'summary', 'reasoning']) {
-        if (result[key]) e[key] = result[key]; else delete e[key];
-      }
       // Which application it belongs to was settled when you confirmed it.
-      const review = e.reviewed ? result.review.filter(r => r.about !== 'application') : result.review;
-      if (review.length) e.review = review; else delete e.review;
+      applyReading(e, result, e.reviewed ? result.review.filter(r => r.about !== 'application') : result.review);
       if (!app.edited?.role && !app.role && result.role) app.role = result.role;
       if (!app.edited?.jobId && !app.jobId && result.jobId) app.jobId = result.jobId;
       if (JSON.stringify([e.stage, e.deadline, e.interviewAt, e.summary]) !== before) changed++;
@@ -384,19 +394,140 @@ export class Mailbox {
 
   // Which of these same-company applications an email is about, by the model, or null
   // when there's no key or it can't tell.
-  async pickApplication(email, candidates = []) {
+  async pickApplication(email, candidates = [], opts = {}) {
     const groq = this.user.groq();
     if (!groq || candidates.length < 2) return null;
     try {
       const i = await pickApplicationWithGroq(groq, email, candidates.map(a => ({
         role: a.role, jobId: a.jobId, status: a.status, appliedAt: a.appliedAt,
         subjects: a.events.filter(e => !e.manual && e.subject).slice(-4).map(e => e.subject),
-      })));
+      })), { userId: this.user.id, ...opts });
       return i >= 0 ? candidates[i] : null;
     } catch (err) {
       if (err.status === 401 || err.status === 403) this.user.keyRejected();
       return null;
     }
+  }
+
+  // ---- reading what had to wait for the AI ------------------------------------------
+  // Groq's free plan reads only so many emails a minute and a day. A sync never waits for
+  // it: the rules file what it has no room for, and those emails are read again here, the
+  // newest first, as fast as the limits allow. When the day's allowance is used up this
+  // stops, and a later sync carries on; the list is saved, so a restart loses nothing.
+  catchUp() {
+    if (this.catchingUp || this.stopped || !this.waitingForAi()) return this.catchingUp;
+    this.catchingUp = this.readWaiting()
+      .catch(err => {
+        // A sign-in that expired is told by the next sync.
+        if (!isInvalidGrant(err)) recordError('sync', err, { userId: this.user.id, detail: 'Reading emails that waited for the AI' });
+      })
+      .finally(() => { this.catchingUp = null; this.onProgress(); });
+    return this.catchingUp;
+  }
+
+  async readWaiting() {
+    const store = this.user.store;
+    const gmail = google.gmail({ version: 'v1', auth: this.getClient() });
+    const off = () => this.stopped || !this.connected();
+    for (;;) {
+      if (this.syncing) await this.syncing.catch(() => {}); // a sync and new emails come first
+      const groq = this.user.groq();
+      const id = store.db.awaitingAi?.at(-1);
+      if (off() || !groq || !id) return;
+      let msg = null;
+      if (!store.db.ignored[id]) {
+        try {
+          ({ data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' })));
+        } catch (err) {
+          if (!isGone(err)) throw err; // deleted from Gmail: nothing to read
+        }
+      }
+      if (msg) {
+        const email = emailFrom(msg);
+        let limited = false;
+        const opts = { wait: true, onLimited: () => { limited = true; } };
+        const result = store.isBlocked(email.from) ? null : await classify(email, { ...this.readingOptions(), ...opts });
+        // No room left for now, or the key was refused or changed meanwhile.
+        if (limited || off() || this.user.groq() !== groq) return;
+        while (this.syncing || this.appProgress.size) {
+          if (this.syncing) await this.syncing.catch(() => {});
+          else await sleep(500);
+        }
+        // Stopped, deleted by you, or read by a re-scan while this one was being read.
+        if (off()) return;
+        if (!store.db.awaitingAi?.includes(id)) continue;
+        if (!store.db.ignored[id]) {
+          const filed = store.db.applications.some(a => a.events.some(e => e.messageId === id));
+          if (filed) {
+            await settleReading(store, { id, threadId: msg.threadId, date: email.date }, result, {
+              pick: candidates => this.pickApplication(email, candidates, opts), stopped: off,
+            });
+          } else if (result) {
+            await this.fileEmail(msg, email, result, opts); // the rules hadn't seen it was about a job
+          }
+          if (off()) return;
+        }
+      }
+      doneWaiting(store.db, id);
+      store.save();
+      this.onProgress();
+    }
+  }
+
+  // How the AI is getting on with what waited for it: { left, total, secondsLeft }, or null.
+  waitingForAi() {
+    const { awaitingAi, awaitingAiTotal } = this.user.store.db;
+    const groq = this.user.groq();
+    if (!groq || !awaitingAi?.length) return null;
+    return { left: awaitingAi.length, total: Math.max(awaitingAiTotal || 0, awaitingAi.length), secondsLeft: secondsToReadWithGroq(groq, awaitingAi.length) };
+  }
+
+  // About how long until this scan is through, going by how it has gone so far.
+  scanSecondsLeft(now = Date.now()) {
+    const p = this.progress;
+    if (!p?.total || !this.scanStart) return null;
+    const read = p.done - this.scanStart.done;
+    const each = read >= 5 ? (now - this.scanStart.at) / 1000 / read : SECONDS_PER_EMAIL;
+    return Math.round((p.total - p.done) * each);
+  }
+
+  // Put a newly read email with the application it belongs to, or start one.
+  async fileEmail(msg, email, result, opts) {
+    const store = this.user.store;
+    const { company, role, jobId = '' } = result;
+    let review = result.review;
+    // An email you've already filed yourself goes where you said.
+    let app = store.assignedApplication(msg.id);
+    const assigned = Boolean(app);
+    if (!app) {
+      const match = store.matchApplication({ threadId: msg.threadId, company, role, jobId, date: email.date, stage: result.stage });
+      // A reply in a thread you already have settles which application it is.
+      if (match.thread) review = review.filter(r => r.about !== 'application');
+      // Several applications at this company and nothing in the email to tell them apart:
+      // with a key, let the model choose from that short list; otherwise ask you.
+      const picked = match.guess ? await this.pickApplication(email, match.candidates, opts) : null;
+      if (match.guess && !picked) review.push({ about: 'application', text: `You have several applications at ${match.app.company}, and this email doesn't say which job it's about.` });
+      else if (match.otherRole && !match.guess) review.push({ about: 'application', text: `This assessment names "${role}", not "${match.app.role}", so it was put with your open application at ${match.app.company}.` });
+      app = picked || match.app || store.createApplication({ company, role, jobId, source: 'gmail' });
+      if (!app.role && role) app.role = role;
+      if (!app.jobId && jobId) app.jobId = jobId;
+      // "CapitalOne" (from a sender address) -> "Capital One" (from a subject), unless you renamed it.
+      if (!app.renamed && !/\s/.test(app.company) && /\s/.test(result.company) &&
+          normalizeCompany(app.company) === normalizeCompany(result.company)) {
+        app.company = result.company;
+      }
+    }
+    app.events.push({
+      id: newId(), date: email.date, stage: result.stage, subject: email.subject,
+      from: email.from, snippet: msg.snippet, messageId: msg.id, threadId: msg.threadId, jobId,
+      ...(result.deadline && { deadline: result.deadline }),
+      ...(result.interviewAt && { interviewAt: result.interviewAt }),
+      ...(result.summary && { summary: result.summary }),
+      ...(result.reasoning && { reasoning: result.reasoning }),
+      ...(review.length && { review }),
+      ...(assigned && { reviewed: true }),
+    });
+    refresh(app);
   }
 
   // Keep going in batches until the backlog (e.g. the first 90-day scan) is cleared.
@@ -439,6 +570,7 @@ export class Mailbox {
       const batch = unprocessed.slice(0, MAX_PER_SYNC);
       if (batch.length) {
         const done = this.progress?.mode === mode ? this.progress.done : 0;
+        if (!done) this.scanStart = { at: Date.now(), done };
         this.progress = { mode, done, total: done + unprocessed.length };
         this.onProgress();
       }
@@ -446,17 +578,14 @@ export class Mailbox {
       let added = 0;
       for (const id of batch) {
         if (this.stopped) throw new Stopped();
+        // Never held up by Groq's limits: what it has no room for is read again by catchUp().
+        const opts = { wait: false, onLimited: () => waitForAi(db, id) };
         const { data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' }));
         await sleep(REQUEST_GAP_MS);
-        const email = {
-          from: header(msg, 'From'),
-          subject: header(msg, 'Subject'),
-          date: new Date(Number(msg.internalDate)).toISOString(),
-          body: bodyText(msg.payload),
-        };
+        const email = emailFrom(msg);
         // Blocked after this search began, or beyond the search's exclusion list.
         const result = store.isBlocked(email.from) ? null
-          : await classify(email, this.readingOptions());
+          : await classify(email, { ...this.readingOptions(), ...opts });
         // Saved per message so an interrupted sync resumes where it left off.
         db.processed[msg.id] = true;
         // Counted once it's read, not when it starts, so the page's "312 of 840 emails"
@@ -470,40 +599,7 @@ export class Mailbox {
           continue;
         }
 
-        const { company, role, jobId = '' } = result;
-        let review = result.review;
-        // An email you've already filed yourself goes where you said.
-        let app = store.assignedApplication(msg.id);
-        const assigned = Boolean(app);
-        if (!app) {
-          const match = store.matchApplication({ threadId: msg.threadId, company, role, jobId, date: email.date, stage: result.stage });
-          // A reply in a thread you already have settles which application it is.
-          if (match.thread) review = review.filter(r => r.about !== 'application');
-          // Several applications at this company and nothing in the email to tell them apart:
-          // with a key, let the model choose from that short list; otherwise ask you.
-          const picked = match.guess ? await this.pickApplication(email, match.candidates) : null;
-          if (match.guess && !picked) review.push({ about: 'application', text: `You have several applications at ${match.app.company}, and this email doesn't say which job it's about.` });
-          else if (match.otherRole && !match.guess) review.push({ about: 'application', text: `This assessment names "${role}", not "${match.app.role}", so it was put with your open application at ${match.app.company}.` });
-          app = picked || match.app || store.createApplication({ company, role, jobId, source: 'gmail' });
-          if (!app.role && role) app.role = role;
-          if (!app.jobId && jobId) app.jobId = jobId;
-          // "CapitalOne" (from a sender address) -> "Capital One" (from a subject), unless you renamed it.
-          if (!app.renamed && !/\s/.test(app.company) && /\s/.test(result.company) &&
-              normalizeCompany(app.company) === normalizeCompany(result.company)) {
-            app.company = result.company;
-          }
-        }
-        app.events.push({
-          id: newId(), date: email.date, stage: result.stage, subject: email.subject,
-          from: email.from, snippet: msg.snippet, messageId: msg.id, threadId: msg.threadId, jobId,
-          ...(result.deadline && { deadline: result.deadline }),
-          ...(result.interviewAt && { interviewAt: result.interviewAt }),
-          ...(result.summary && { summary: result.summary }),
-          ...(result.reasoning && { reasoning: result.reasoning }),
-          ...(review.length && { review }),
-          ...(assigned && { reviewed: true }),
-        });
-        refresh(app);
+        await this.fileEmail(msg, email, result, opts);
         added++;
         store.save();
       }

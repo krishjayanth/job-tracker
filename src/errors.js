@@ -23,11 +23,14 @@ const EMAIL = /[^\s@<>()"']+@[^\s@<>()"']+\.[a-z]{2,}/gi;
 const clip = (s, n) => String(s ?? '').replace(EMAIL, '[email]').trim().slice(0, n);
 
 // The message with the parts that change from one time to the next replaced, so the
-// same problem always lands in the same group.
+// same problem always lands in the same group. Takes the whole message, not the clipped one:
+// where the clip falls moves with the length of the numbers before it.
 export function fingerprint(source, message) {
-  const shape = clip(message, 300).toLowerCase()
+  const shape = clip(message, 2000).toLowerCase()
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '#')
     .replace(/\b[0-9a-f]{12,}\b/g, '#')
+    .replace(/\borg_[a-z0-9]+/g, '#') // whose Groq account it was
+    .replace(/\b(\d+(\.\d+)?(ms|h|m|s))+\b/g, '#') // 14m24s, 4.5s and 255ms are all a wait
     .replace(/\d+(\.\d+)?/g, '#');
   return crypto.createHash('sha1').update(`${source}\n${shape}`).digest('hex').slice(0, 16);
 }
@@ -62,9 +65,10 @@ export async function flushErrors() {
 // Never throws: logging an error mustn't cause another.
 export async function recordError(source, err, { userId = null, level = 'error', detail = '' } = {}) {
   try {
-    const message = clip(err?.message ?? err, 300) || 'Unknown error';
+    const full = err?.message ?? err;
+    const message = clip(full, 300) || 'Unknown error';
     const src = SOURCES.includes(source) ? source : 'server';
-    const id = fingerprint(src, message);
+    const id = fingerprint(src, clip(full, 2000) || message);
     const now = new Date().toISOString();
     const all = await load();
     let g = all.get(id);

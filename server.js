@@ -297,7 +297,9 @@ app.get('/api/state', async (req, res) => {
       syncMinutes: SYNC_MINUTES,
       initialDays: gmail.INITIAL_DAYS,
       classifier: classifierName(user.groq()),
-      progress: user.mailbox.progress,
+      progress: user.mailbox.progress && { ...user.mailbox.progress, secondsLeft: user.mailbox.scanSecondsLeft() },
+      // Emails the rules filed because Groq had no room, which the AI is still to read.
+      waitingForAi: user.mailbox.waitingForAi(),
     },
     groq: DEMO ? null : user.groqInfo(),
     // Gmail is connected but nothing has been read yet: ask how to sort first.

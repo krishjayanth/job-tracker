@@ -263,7 +263,7 @@ export function buildDemoErrors(now = Date.now()) {
     samples: samples.map(([h, userId, detail]) => ({ at: at(h), userId, detail, message })), ...extra,
   });
   return [
-    group('demo-e1', 'groq', 'warning', 'Rate limited for 42s; read with the rules instead', 37, 70, 0.3, ['demo-ava', 'demo-noah'],
+    group('demo-e1', 'groq', 'warning', '503 Service temporarily unavailable', 37, 70, 0.3, ['demo-ava', 'demo-noah'],
       [[0.3, null, ''], [1.1, null, ''], [3.4, null, '']]),
     group('demo-e2', 'sync', 'error', 'Request failed with status code 503', 4, 30, 2.2, ['demo-ava'],
       [[2.2, 'demo-ava', ''], [11, 'demo-ava', 'during a re-scan']]),

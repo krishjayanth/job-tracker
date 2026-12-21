@@ -53,6 +53,9 @@ defines (functions called later can use anything). D3 is served from `node_modul
   rules (`src/rules.js`), and `mergeWithRules` treats LLM output as untrusted (company/job ID must literally
   appear in the email; rules' offer/rejection override). `Store.matchApplication` files the email to an
   application. Without a Groq key everything falls back to rules.
+  A sync never waits for Groq's limits (`src/pace.js` spaces requests): what there's no room for is filed by the rules
+  and queued in `db.awaitingAi`, and `Mailbox.catchUp()` reads it with the AI after each sync (`src/reread.js` puts the
+  reading in place, leaving hand edits and confirmed emails alone).
 - **Resume insights' AI (`src/ai.js`).** nuj doesn't judge resumes itself: OpenAI writes the review (score, rubric,
   XYZ bullet audit) and Check fit, and `checkReview`/`checkFit` keep only what holds up (quoted lines really in the
   resume, keywords really in the posting, no rewrite saying more than its line: `unsupported` in `src/claims.js`).
