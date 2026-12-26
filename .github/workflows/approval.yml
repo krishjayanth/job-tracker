@@ -7,7 +7,7 @@ name: Approval
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited] # edited: also when its base branch changes
 
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
   approval:
     name: owner approval
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

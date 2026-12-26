@@ -24,7 +24,8 @@ npm run eval -- --groq   # also score Groq (needs GROQ_API_KEY)
 
 `.claude/launch.json` defines `nuj` and `nuj-demo` preview servers (port 5178). There is no build step, linter
 or bundler. CI (`.github/workflows/ci.yml`) runs `npm test` on Node 22 and 24, then boots `--demo` and checks
-`/healthz` and that `/api/state` returns 30+ applications — keep demo data (`src/demo.js`) above that.
+`/healthz` and that `/api/state` returns 30+ applications — keep demo data (`src/demo.js`) above that. It also runs `test:browser` and `test:db`,
+and `.github/workflows/approval.yml` holds changes that need the owner's yes.
 
 ## Working without review
 

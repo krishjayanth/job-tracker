@@ -28,7 +28,7 @@ One change at a time: the next one starts after the last one is live and well. A
 The `owner approval` check ([`scripts/needs-approval.js`](../scripts/needs-approval.js)) looks at what a pull request
 touches and holds it if it involves:
 
-- sign-in, accounts, or who can see what
+- sign-in, accounts, or who can see what (including any address the server answers)
 - how data is stored, or deleting it
 - the privacy policy, the terms, or what people agreed to
 - what is sent to other services, or a new service, setting or secret

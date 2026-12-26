@@ -44,6 +44,9 @@ export function poolOptions(url = process.env.DATABASE_URL, ca = process.env.DAT
   return { connectionString: u.toString(), ssl: { ca: ca.replace(/\\n/g, '\n'), rejectUnauthorized: true } };
 }
 
+// Without its certificate, a Supabase connection isn't checked, and may not be encrypted.
+export const uncheckedSupabase = (url, ca) => /supabase\.(com|co)\b/.test(url) && !ca;
+
 // The tables, and row-level security on them: Supabase offers every table through its
 // public API, and with RLS on and no policies, that API can't read or write it. The app
 // connects as the tables' owner, which RLS doesn't apply to. Elsewhere it changes nothing.
@@ -69,7 +72,7 @@ export async function initStorage({ demo = false, inMemory = demo } = {}) {
   } else if (process.env.DATABASE_URL) {
     const { default: pg } = await import('pg');
     // Without the certificate, a Supabase URL with no sslmode connects unencrypted.
-    if (/supabase\.(com|co)\b/.test(process.env.DATABASE_URL) && !process.env.DATABASE_CA) {
+    if (uncheckedSupabase(process.env.DATABASE_URL, process.env.DATABASE_CA)) {
       console.warn('[storage] DATABASE_URL is Supabase but DATABASE_CA isn\'t set, so the connection isn\'t checked (see docs/DEPLOY.md)');
     }
     pool = new pg.Pool({ ...poolOptions(), max: 3 });
@@ -82,7 +85,7 @@ export async function initStorage({ demo = false, inMemory = demo } = {}) {
 // Fails when storage can't be read (see /healthz/ready).
 export async function pingStorage() {
   if (memory) return;
-  if (pool) await pool.query('select 1 from app_state limit 1');
+  if (pool) await pool.query({ text: 'select 1 from app_state limit 1', query_timeout: 10_000 }); // lets go of a dead connection
   else fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
 }
 

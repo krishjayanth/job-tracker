@@ -14,7 +14,7 @@ const FILES = [
   [/^\.github\/|^\.claude\/|^(CLAUDE|AGENTS)\.md$|^docs\/AUTONOMY\.md$|^scripts\/(needs-approval|check-live)\.js$|^test\/(needs-approval\.test\.js|browser\/)/, 'the rules and checks themselves'],
   [/^src\/(auth|users|access|secrets)\.js$|^public-login\//, 'sign-in and accounts'],
   [/^src\/(store|dbcopy|backup)\.js$|^scripts\/(copy-db|migrate-to-db|backup|restore)\.js$|^test\/db\//, 'how data is stored'],
-  [/^src\/(ai|groq|compile)\.js$/, 'what is sent to other services'],
+  [/^src\/(ai|groq|compile|tailor|insights)\.js$/, 'what is sent to other services'],
   [/^public-site\/(privacy|terms)\.html$/, 'the privacy policy or terms'],
   [/^src\/rescan-all\.js$/, 're-scanning everyone\'s email'],
   [/^render\.yaml$|^\.npmrc$|^\.gitignore$|^\.env/, 'how the site is set up'],
@@ -23,6 +23,8 @@ const FILES = [
 // Changed lines, in the app's own code, that need a yes wherever they are.
 const LINES = [
   [/requireLogin|ownerOnly|signedIn|startSession|req\.account\s*=|isAllowed|timingSafeEqual|express\.static/, 'who can see what'],
+  // A route above the sign-in gate is public, and a changed line doesn't show which side it's on.
+  [/^\s*app\.(get|post|put|patch|delete|all|use|route)\(/, 'an address the site answers'],
   [/\bdelete(User|Kv|KvPrefix|File|FilePrefix)\b|\b(drop|truncate|alter)\s+table\b|\bdelete\s+from\b/i, 'deleting stored data'],
   [/CONSENT_VERSION|[cC]onsent\b/, 'what people agreed to'],
   [/RESCAN_ID/, 're-scanning everyone\'s email'],
@@ -81,6 +83,10 @@ export function reasons(files) {
   return [...found];
 }
 
+// Whether what's in the pull request may have changed since the owner said yes. GitHub doesn't
+// announce commits pushed while it's closed, so reopening counts, and so does a new base branch.
+export const isNew = event => ['synchronize', 'reopened'].includes(event.action) || Boolean(event.changes?.base);
+
 async function main() {
   const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const api = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`;
@@ -102,7 +108,7 @@ async function main() {
 
   // A yes was for what was there at the time: new commits need a new one.
   let approved = event.pull_request.labels.some(l => l.name === LABEL);
-  if (approved && event.action === 'synchronize') {
+  if (approved && isNew(event)) {
     await github(`/issues/${number}/labels/${LABEL}`, { method: 'DELETE' });
     approved = false;
   }

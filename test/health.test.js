@@ -26,3 +26,11 @@ test('a database that never answers counts as not ready, and is only asked once'
   assert.equal(await ready(), false);
   assert.equal(asked, 1);
 });
+
+test('a check that hangs is given up on, so a recovered database is noticed', async () => {
+  let asked = 0;
+  const ready = readiness(() => (asked++ ? Promise.resolve() : new Promise(() => {})), { keepMs: 0, waitMs: 5, giveUpMs: 30 });
+  assert.equal(await ready(), false);
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(await ready(), true);
+});

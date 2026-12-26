@@ -96,7 +96,7 @@ export async function launch() {
     },
     async close() {
       const gone = new Promise(r => chrome.once('exit', r));
-      await send('Browser.close').catch(() => {});
+      send('Browser.close').catch(() => {}); // it may go before it answers, so only its exit counts
       await gone;
       // Windows can hold a profile's files for a moment after Chrome goes.
       try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a temp folder */ }
