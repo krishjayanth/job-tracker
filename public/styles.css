@@ -1326,6 +1326,8 @@ table.apps { width: 100%; border-collapse: collapse; }
 .mono { font-family: var(--mono); }
 .dev-note { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
 .dev-search { flex: 0 1 280px; height: 32px; }
+.dev-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; }
+.dev-tools .btn { flex: none; }
 .dev-table-wrap { margin-top: 2px; }
 .bad { color: var(--danger); }
 .warn { color: color-mix(in srgb, var(--interview) 80%, var(--text)); } /* amber alone is too faint as small text on white */
@@ -1446,6 +1448,8 @@ table.apps { width: 100%; border-collapse: collapse; }
 @media (max-width: 760px) {
   .dev-page .panel-head { flex-wrap: wrap; }
   .dev-search { flex-basis: 100%; max-width: none; }
+  .dev-tools { flex-basis: 100%; }
+  .dev-tools .dev-search { flex: 1 1 auto; }
   .dev-health { grid-template-columns: 1fr 1fr; }
   .dev-health > div, .dev-health > div:nth-child(4) { padding: 12px 0 0 14px; margin-top: 0; border-top: 0; border-left: 1px solid var(--border); }
   .dev-health > div:nth-child(odd) { padding-left: 0; border-left: 0; }

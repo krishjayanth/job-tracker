@@ -1,8 +1,10 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, before, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { Store, refresh, newId, typedDeadline } from '../src/store.js';
+import { Store, refresh, newId, typedDeadline, initStorage, getKv } from '../src/store.js';
 
 // A fresh in-memory tracker per test; it never writes anywhere.
+before(() => initStorage({ inMemory: true }));
+
 let s;
 beforeEach(() => { s = new Store('db_test'); });
 
@@ -38,6 +40,30 @@ test('findApplication: a role worded slightly differently still matches', () => 
 test('findApplication: a different known role at the same company is separate', () => {
   gmailApp({ company: 'Litware', role: 'Software Engineer Intern' });
   assert.equal(s.findApplication({ company: 'Litware', role: 'Data Analyst Intern' }), null);
+});
+
+test('findApplication: a more senior or junior version of a role is a different job', () => {
+  gmailApp({ company: 'Litware', role: 'Software Engineer' });
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Senior Software Engineer' }), null);
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Software Engineer II' }), null);
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Software Engineer Intern' }), null);
+});
+
+test('findApplication: the same role with a season, year or team added still matches', () => {
+  const a = gmailApp({ company: 'Litware', role: 'Sr. Data Engineer Co-op' });
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Senior Data Engineer Co-op, Summer 2027' }), a);
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Senior Data Engineer Co-op - Payments' }), a);
+});
+
+test('findApplication: a role that is only "Intern" does not claim every internship there', () => {
+  const vague = gmailApp({ company: 'Litware', role: 'Intern' });
+  const named = gmailApp({ company: 'Litware', role: 'Marketing Intern' });
+  // A specific internship goes with the one it names, never with the bare "Intern".
+  assert.equal(s.findApplication({ company: 'Litware', role: 'Marketing Intern' }), named);
+  // One it doesn't name is treated like an email with no role: a guess between the two.
+  const m = s.matchApplication({ company: 'Litware', role: 'Data Science Intern' });
+  assert.equal(m.guess, true);
+  assert.ok(m.candidates.includes(vague));
 });
 
 test('findApplication: names you renamed away from still find the application', () => {
@@ -488,4 +514,48 @@ test('matchApplication: an assessment naming a test instead of the job joins the
 test('matchApplication: an assessment for a company whose applications have all ended starts a new one', () => {
   gmailApp({ company: 'Tailwind Traders', role: 'Analyst', events: [['2026-03-01', 'applied'], ['2026-03-10', 'rejected']] });
   assert.equal(s.matchApplication({ company: 'Tailwind Traders', role: 'AI Native Software Engineer', date: at('2026-11-30'), stage: 'oa' }).app, null);
+});
+
+test('save: changes coming faster than the save delay are still written every few seconds', async () => {
+  // A sync files an email every few hundred milliseconds, each followed by save(). Before,
+  // every save pushed the write back again, so nothing was written until the sync paused.
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const store = new Store('db_saving', undefined, { persist: true });
+    const written = async () => { await new Promise(setImmediate); return getKv('db_saving'); };
+    for (let i = 1; i <= 8; i++) {
+      store.db.lastSync = `email ${i}`;
+      store.save();
+      mock.timers.tick(400);
+    }
+    // 3.2 seconds of steady saves: none written yet, since the longest wait hasn't passed.
+    assert.equal(await written(), null);
+    for (let i = 9; i <= 15; i++) {
+      store.db.lastSync = `email ${i}`;
+      store.save();
+      mock.timers.tick(400);
+    }
+    // Past the longest wait, the latest changes are written even though saves keep coming.
+    assert.match((await written())?.lastSync ?? '', /^email (1[2-5])$/);
+    store.discard();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('flush writes only when something was saved since the last write', async () => {
+  const store = new Store('db_dirty', undefined, { persist: true });
+  store.db.lastSync = 'first';
+  store.save();
+  await store.flush();
+  assert.equal((await getKv('db_dirty')).lastSync, 'first');
+  // Changed without save(): flushing (letting an idle tracker go, say) writes nothing.
+  store.db.lastSync = 'not saved';
+  await store.flush();
+  assert.equal((await getKv('db_dirty')).lastSync, 'first');
+  // Swapping in a whole other copy counts as a change.
+  store.replaceDb({ ...store.db, lastSync: 'from a backup' });
+  await store.flush();
+  assert.equal((await getKv('db_dirty')).lastSync, 'from a backup');
+  store.discard();
 });

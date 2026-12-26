@@ -3,6 +3,7 @@ import { classifyWithGroq, isJobEmailWithGroq, groqDown, MODEL } from './groq.js
 import { jobSignal, senderAddress, courtesyNote } from './jobcheck.js';
 import { recordError } from './errors.js';
 import { endOfDayIn } from './zones.js';
+import { plainText } from './plaintext.js';
 
 export { classifyWithRules };
 
@@ -97,6 +98,9 @@ export function mergeWithRules(llm, rules, email, { timeZone } = {}) {
 // had to read the email because Groq had no room or was down, so it can be read again later.
 // `timeZone` is yours: deadlines in the email are read as times where you are.
 export async function classify(email, { groq = null, self = null, onKeyRejected, userId = null, timeZone, wait, onLimited } = {}) {
+  // Curly quotes, odd spaces and invisible characters would keep the rules from matching
+  // (see plaintext.js); everything below, the AI included, reads the plain version.
+  email = { ...email, from: plainText(email.from), subject: plainText(email.subject), body: plainText(email.body) };
   if (self && senderAddress(email.from) === self.trim().toLowerCase()) return null;
   const signal = jobSignal(email);
   if (signal.verdict === 'not_job') return null;

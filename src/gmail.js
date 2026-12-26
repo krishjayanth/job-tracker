@@ -9,6 +9,7 @@ import { waitForAi, doneWaiting, clearWaiting, applyReading, settleReading } fro
 import { recordError } from './errors.js';
 import { EXPIRED } from './accounts.js';
 import { encrypt, decrypt } from './secrets.js';
+import { htmlToText } from './plaintext.js';
 
 const CREDENTIALS_FILE = path.resolve(process.env.GOOGLE_CREDENTIALS || 'credentials.json');
 const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -93,17 +94,6 @@ function decode(data) {
   return Buffer.from(data, 'base64url').toString('utf8');
 }
 
-function htmlToText(html) {
-  return html
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n\s*\n+/g, '\n\n')
-    .trim();
-}
-
 function bodyText(payload) {
   let plain = '', html = '';
   (function walk(part) {
@@ -173,6 +163,13 @@ const SECONDS_PER_EMAIL = 0.5;
 
 const RESCAN_BACKUP = 'db_before_rescan';
 
+// A sync that finds nothing new still moves lastSync on, but writing the whole tracker every
+// few minutes just for that was most of the server's traffic to the database. So it's saved
+// only this often (or along with anything else); the next sync's search starts a day before
+// lastSync anyway, so a few hours more of overlap costs nothing. The page shows the latest
+// check (lastChecked), which is kept in memory.
+const LAST_SYNC_SAVE_MS = 6 * 3600_000;
+
 // One person's Gmail connection and syncing. `user` supplies their tracker (store)
 // and their Groq client (groq(), keyRejected()).
 export class Mailbox {
@@ -186,6 +183,7 @@ export class Mailbox {
     this.appProgress = new Map(); // application id -> { done, total } while its emails are re-read
     this.scanStart = null; // { at, done } when this scan's emails were counted, for the time left
     this.catchingUp = null; // the AI reading emails that were waiting for it
+    this.checkedAt = null;  // when a sync last finished looking, saved or not (see LAST_SYNC_SAVE_MS)
     this.stopped = false;
     this.onProgress = () => {};
   }
@@ -224,6 +222,7 @@ export class Mailbox {
     const backup = await store.readBackup(RESCAN_BACKUP);
     if (backup) store.replaceDb(backup);
     else delete store.db.rescanStartedAt;
+    store.save();
     await store.flush();
     console.warn(`[rescan] ${this.user.id}: a re-scan was cut off part-way; ${backup ? 'put back as it was before' : 'no backup to put back'}`);
     recordError('rescan', 'A re-scan was cut off part-way and the tracker was put back as it was before it', { userId: this.user.id, level: 'warning' });
@@ -271,6 +270,12 @@ export class Mailbox {
   // Reading Gmail right now (a sync, a re-scan, or one application's emails again).
   busy() {
     return Boolean(this.syncing || this.progress || this.appProgress.size || this.catchingUp);
+  }
+
+  // When Gmail was last checked, for the page: a sync that found nothing doesn't always save it.
+  lastChecked() {
+    const saved = this.user.store.db.lastSync;
+    return this.checkedAt && (!saved || this.checkedAt > saved) ? this.checkedAt : saved ?? null;
   }
 
   isRescanning() {
@@ -322,6 +327,7 @@ export class Mailbox {
         const result = await this.drain({ mode: 'rescan', sinceEpoch });
         const restore = store.restoreEdits(snapshots);
         delete db.rescanStartedAt;
+        store.save();
         await store.flush();
         return { ...result, ...restore, applications: db.applications.length };
       } catch (err) {
@@ -330,6 +336,7 @@ export class Mailbox {
         const { lastSyncError } = db;
         store.replaceDb(before);
         db.lastSyncError = lastSyncError;
+        store.save();
         await store.flush();
         throw err;
       }
@@ -546,7 +553,8 @@ export class Mailbox {
     const db = store.db;
     if (!this.connected() || this.stopped) return { added: 0, skipped: true };
     if (this.user.needsSetup()) return { added: 0, skipped: true, needsSetup: true };
-    db.setupDone = true; // a sync that runs means the choice was made (a re-scan clears lastSync)
+    // A sync that runs means the choice was made (a re-scan clears lastSync).
+    if (!db.setupDone) { db.setupDone = true; store.save(); }
     const gmail = google.gmail({ version: 'v1', auth: this.getClient() });
 
     // Re-scan a day of overlap so nothing slips between syncs; processed ids dedupe.
@@ -607,9 +615,14 @@ export class Mailbox {
       // Only advance the sync window once the backlog is cleared; otherwise the next
       // run's narrower query would skip older emails still waiting to be processed.
       const remaining = unprocessed.length - batch.length;
-      if (remaining === 0) db.lastSync = new Date().toISOString();
+      const now = new Date().toISOString();
+      if (remaining === 0) this.checkedAt = now;
+      const due = !db.lastSync || Date.parse(now) - Date.parse(db.lastSync) >= LAST_SYNC_SAVE_MS;
+      // Written only when something changed (see LAST_SYNC_SAVE_MS).
+      let changed = batch.length > 0 || db.lastSyncError != null;
+      if (remaining === 0 && (changed || due)) { db.lastSync = now; changed = true; }
       db.lastSyncError = null;
-      store.save();
+      if (changed) store.save();
       return { added, scanned: batch.length, remaining };
     } catch (err) {
       if (err instanceof Stopped) return { added: 0, stopped: true };
@@ -618,12 +631,14 @@ export class Mailbox {
       if (isInvalidGrant(err)) {
         await this.disconnect({ revoke: false });
         db.lastSyncError = EXPIRED;
+        store.save();
         recordError('gmail', EXPIRED, { userId: this.user.id, level: 'warning' });
       } else {
-        db.lastSyncError = plainSyncError(err);
+        const said = plainSyncError(err);
+        // The same failure every few minutes (Gmail down for an hour) is written once.
+        if (said !== db.lastSyncError) { db.lastSyncError = said; store.save(); }
         recordError('sync', err, { userId: this.user.id, detail: mode === 'rescan' ? 'during a re-scan' : '' });
       }
-      store.save();
       throw err;
     }
   }

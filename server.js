@@ -17,7 +17,7 @@ import { canBlockDomain, senderDomain } from './src/jobcheck.js';
 import { addReport, listReports, openCount, setReportStatus, deleteReport, deleteReportsBy } from './src/reports.js';
 import { getUser, knownUser, allUsers, userIds, releaseIdleUsers, deleteUser, joinDates, LOCAL_ID, DEMO_ID } from './src/users.js';
 import { logoDomain, logoFor, knownMissing, findSites } from './src/logos.js';
-import { recordError, listErrors, openErrorCount, setErrorStatus, deleteError, flushErrors } from './src/errors.js';
+import { recordError, listErrors, openErrorCount, setErrorStatus, deleteError, clearErrors, flushErrors } from './src/errors.js';
 import { accountSummary, attentionFor, noteSeen } from './src/accounts.js';
 import { buildDemoAccounts, buildDemoErrors, buildDemoFeedback, buildDemoResumes, demoFacts } from './src/demo.js';
 import { extractText, cleanText, listVersions, addVersion, updateVersion, editText, deleteVersion, versionMeta, pdfLineChanges, saveLatex, versionFor, currentVersion, savePdf, loadPdf, removePdf, dropPdfLater, MAX_VERSIONS, MAX_TEXT } from './src/resume.js';
@@ -150,14 +150,18 @@ app.get('/oauth2callback', async (req, res) => {
 
 // For an external pinger (e.g. cron-job.org every 10 minutes): syncs everyone's Gmail
 // and keeps a free Render service awake. Protected by CRON_SECRET instead of a login.
+// The server already syncs every SYNC_MINUTES while awake, so a ping soon after a round
+// only keeps it awake: another round straight away would double the calls to Gmail and
+// the database for nothing.
 app.all('/api/cron/sync', (req, res) => {
   const key = String(req.query.key || req.get('x-cron-key') || '');
   const ok = CRON_SECRET.length >= 16 && key.length === CRON_SECRET.length &&
     crypto.timingSafeEqual(Buffer.from(key), Buffer.from(CRON_SECRET));
   if (!ok) return res.status(401).json({ error: 'Bad or missing key' });
-  res.status(202).json({ started: true }); // reply right away; pingers time out quickly
   lastCronAt = new Date().toISOString();
-  runSyncAll();
+  const recent = lastSyncPassAt && Date.now() - Date.parse(lastSyncPassAt) < (SYNC_MINUTES * 60_000) / 2;
+  res.status(202).json({ started: !recent }); // reply right away; pingers time out quickly
+  if (!recent) runSyncAll();
 });
 
 // Someone's calendar feed (Settings → Calendar), for Google Calendar or any calendar app
@@ -292,7 +296,7 @@ app.get('/api/state', async (req, res) => {
     gmail: DEMO ? demoGmailState(db) : {
       configured: gmail.gmailConfigured(),
       connected: user.mailbox.connected(),
-      lastSync: db.lastSync,
+      lastSync: user.mailbox.lastChecked(),
       lastSyncError: db.lastSyncError,
       syncMinutes: SYNC_MINUTES,
       initialDays: gmail.INITIAL_DAYS,
@@ -1449,6 +1453,11 @@ app.patch('/api/dev/errors/:id', ownerOnly, async (req, res) => {
   if (!g) return res.status(404).json({ error: 'Not found' });
   tellOwner();
   res.json(g);
+});
+app.post('/api/dev/errors/clear', ownerOnly, async (req, res) => {
+  const cleared = await clearErrors(req.body?.errors);
+  tellOwner();
+  res.json({ cleared });
 });
 app.delete('/api/dev/errors/:id', ownerOnly, async (req, res) => {
   await deleteError(req.params.id);

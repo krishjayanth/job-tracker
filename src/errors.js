@@ -12,12 +12,18 @@ const MAX_GROUPS = 300;
 const MAX_SAMPLES = 5; // the latest few occurrences of each, with their details
 const MAX_USERS = 50;
 const SAVE_DELAY_MS = 2000;
+// One already on the list happening again (the same sync failure every few minutes) only
+// changes its count and times, so it's written at most this often: the whole list is one
+// row, and rewriting it on every repeat was a steady stream of traffic to the database. The
+// Developer page reads the list from memory, so it sees the count at once either way.
+const REPEAT_SAVE_MS = 10 * 60_000;
 export const SOURCES = ['sync', 'gmail', 'groq', 'insights', 'server', 'sign-in', 'rescan', 'browser'];
 export const LEVELS = ['error', 'warning'];
 
 let groups = null; // id -> group, loaded once
 let loading = null;
 let timer = null;
+let timerAt = 0; // when the pending write is due
 
 const EMAIL = /[^\s@<>()"']+@[^\s@<>()"']+\.[a-z]{2,}/gi;
 const clip = (s, n) => String(s ?? '').replace(EMAIL, '[email]').trim().slice(0, n);
@@ -44,9 +50,13 @@ async function load() {
   return loading;
 }
 
-function save() {
+// Write within `delay`; a write already due sooner stands.
+function save(delay = SAVE_DELAY_MS) {
+  const at = Date.now() + delay;
+  if (timer && timerAt <= at) return;
   clearTimeout(timer);
-  timer = setTimeout(flushErrors, SAVE_DELAY_MS);
+  timerAt = at;
+  timer = setTimeout(flushErrors, delay);
   timer.unref?.(); // a pending save never keeps the process (or a test run) alive
 }
 
@@ -72,6 +82,7 @@ export async function recordError(source, err, { userId = null, level = 'error',
     const now = new Date().toISOString();
     const all = await load();
     let g = all.get(id);
+    const fresh = !g || g.status === 'resolved';
     if (!g) {
       g = { id, source: src, level: LEVELS.includes(level) ? level : 'error', message, count: 0,
         firstAt: now, lastAt: now, users: [], samples: [], status: 'open' };
@@ -84,7 +95,7 @@ export async function recordError(source, err, { userId = null, level = 'error',
     g.message = message; // the latest wording
     if (userId && !g.users.includes(userId)) g.users = [userId, ...g.users].slice(0, MAX_USERS);
     g.samples = [{ at: now, userId, detail: clip(detail, 300), message }, ...g.samples].slice(0, MAX_SAMPLES);
-    save();
+    save(fresh ? SAVE_DELAY_MS : REPEAT_SAVE_MS);
     return g;
   } catch (e) {
     console.error(`[errors] couldn't record an error: ${e.message}`);
@@ -111,6 +122,21 @@ export async function setErrorStatus(id, status) {
 
 export async function deleteError(id) {
   const removed = (await load()).delete(id);
+  if (removed) save();
+  return removed;
+}
+
+// "Clear all" on the Developer page: `seen` is what the page was showing, [{ id, lastAt }].
+// One that happened again since (a newer lastAt) stays, so nothing is cleared before you've
+// seen it. Returns how many went.
+export async function clearErrors(seen) {
+  if (!Array.isArray(seen)) return 0;
+  const all = await load();
+  let removed = 0;
+  for (const { id, lastAt } of seen.filter(x => x && typeof x === 'object')) {
+    const g = all.get(id);
+    if (g && typeof lastAt === 'string' && g.lastAt === lastAt && all.delete(id)) removed++;
+  }
   if (removed) save();
   return removed;
 }

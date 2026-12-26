@@ -51,16 +51,31 @@ export async function userIds() {
 }
 
 // Each tracker is one document held in memory, so with many people the server would hold
-// all of them forever. Someone who hasn't used nuj for a while (`idleMs`), isn't syncing,
-// has nothing left to undo and isn't kept by `keep` (an open tab, say) is let go: their
-// tracker is written and dropped, and loaded again the next time it's needed.
+// all of them forever. Once loaded trackers take more than `budget` (about how many
+// characters of JSON), the longest unused are let go until they fit: written (if changed) and
+// dropped, and loaded again the next time they're needed. Only someone who hasn't used nuj
+// for a while (`idleMs`), isn't syncing, has nothing left to undo and isn't kept by `keep`
+// (an open tab, say) can go.
+// Under the budget nobody goes. Letting idle trackers go by time alone meant every sync,
+// every few minutes, read each one back from the database, which was most of the server's
+// traffic while the trackers themselves would have fit in memory many times over.
 // Returns how many were let go.
-export async function releaseIdleUsers({ idleMs, keep = () => false, now = Date.now() }) {
-  let released = 0;
+export const MEMORY_BUDGET = Number(process.env.TRACKER_MEMORY_MB || 32) * 1024 * 1024;
+
+export async function releaseIdleUsers({ idleMs, keep = () => false, now = Date.now(), budget = MEMORY_BUDGET }) {
+  const loaded = [];
   for (const [id, loading] of [...users]) {
     const user = await loading.catch(() => null);
+    if (user && users.get(id) === loading) loaded.push({ id, loading, user });
+  }
+  const sizeOf = user => (user.store.size ||= JSON.stringify(user.store.db).length);
+  let total = loaded.reduce((n, { user }) => n + sizeOf(user), 0);
+  loaded.sort((a, b) => (a.user.lastUsedAt || 0) - (b.user.lastUsedAt || 0));
+  let released = 0;
+  for (const { id, loading, user } of loaded) {
+    if (total <= budget) break;
     // Kept only in memory (the demo, tests): letting go would lose it.
-    if (!user || users.get(id) !== loading || !user.store.persist) continue;
+    if (users.get(id) !== loading || !user.store.persist) continue;
     if (now - (user.lastUsedAt || 0) < idleMs || user.holds > 0 || keep(user) || user.mailbox.busy()) continue;
     user.store.pruneUndo();
     if (user.store.undoable.size) continue;
@@ -68,6 +83,7 @@ export async function releaseIdleUsers({ idleMs, keep = () => false, now = Date.
     await releaseStore(id);
     releaseResumes(id);
     releaseTailored(id);
+    total -= sizeOf(user);
     released++;
   }
   return released;

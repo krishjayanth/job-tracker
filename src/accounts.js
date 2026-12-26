@@ -23,7 +23,7 @@ export function accountSummary(user, { joinedAt = null, allowed = true, errors =
     email: user.email,
     owner: user.owner,
     joinedAt,
-    lastSeenAt: db.lastSeenAt ?? null,
+    lastSeenAt: [db.lastSeenAt, user.lastUsedAt && new Date(user.lastUsedAt).toISOString()].filter(Boolean).sort().at(-1) ?? null,
     allowed,
     gmail,
     setupDone: !user.needsSetup(),
@@ -31,7 +31,7 @@ export function accountSummary(user, { joinedAt = null, allowed = true, errors =
     applications: db.applications.length,
     emails: db.applications.reduce((n, a) => n + a.events.filter(e => !e.manual).length, 0),
     toCheck: db.applications.filter(a => a.needsReview).length,
-    lastSync: db.lastSync ?? null,
+    lastSync: user.mailbox.lastChecked?.() ?? db.lastSync ?? null,
     lastSyncError: db.lastSyncError ?? null,
     busy: progress ? { mode: progress.mode, done: progress.done, total: progress.total } : null,
     errors,
@@ -55,9 +55,10 @@ export function attentionFor(a) {
   return why;
 }
 
-// How often to record that someone used nuj: once in a while is plenty for "last seen",
-// and saves a write on every request.
-export const SEEN_EVERY_MS = 5 * 60_000;
+// How often to record that someone used nuj: once in a while is plenty for "last seen".
+// Saving it rewrites the whole tracker, so it's saved once an hour at most; the Developer
+// page shows the exact time from memory (user.lastUsedAt) while the account is loaded.
+export const SEEN_EVERY_MS = 60 * 60_000;
 export function noteSeen(user, now = Date.now()) {
   const db = user.store.db;
   if (db.lastSeenAt && now - Date.parse(db.lastSeenAt) < SEEN_EVERY_MS) return false;
