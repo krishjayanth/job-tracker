@@ -79,6 +79,13 @@ export async function initStorage({ demo = false, inMemory = demo } = {}) {
   }
 }
 
+// Fails when storage can't be read (see /healthz/ready).
+export async function pingStorage() {
+  if (memory) return;
+  if (pool) await pool.query('select 1 from app_state limit 1');
+  else fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+}
+
 // ---- key-value storage ----------------------------------------------------------
 
 // A key becomes a file name, and parts of some keys come from a request (a resume version's
