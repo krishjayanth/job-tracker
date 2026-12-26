@@ -2,7 +2,7 @@
 // waits (db.awaitingAi) for the AI to read it later. This puts that later reading in place:
 // what you changed or confirmed by hand is kept, and an email the rules put with the wrong
 // company or job moves to the right one.
-import { refresh, normalizeCompany, userEdited } from './store.js';
+import { refresh, normalizeCompany, userEdited, sameRole, vagueRole } from './store.js';
 
 const waiting = db => (db.awaitingAi ??= []);
 
@@ -32,11 +32,10 @@ export function applyReading(event, result, review = result.review) {
   if (review.length) event.review = review; else delete event.review;
 }
 
-const sameRole = (a, b) => { const x = normalizeCompany(a), y = normalizeCompany(b); return x.includes(y) || y.includes(x); };
 const agrees = (app, r) =>
   [app.company, ...(app.aliases || [])].some(n => normalizeCompany(n) === normalizeCompany(r.company)) &&
   (!r.jobId || !app.jobId || r.jobId === app.jobId) &&
-  (!r.role || !app.role || r.stage === 'oa' || sameRole(r.role, app.role));
+  (vagueRole(r.role) || vagueRole(app.role) || r.stage === 'oa' || sameRole(r.role, app.role));
 
 const holding = (store, id) => store.db.applications.find(a => a.events.some(e => e.messageId === id));
 

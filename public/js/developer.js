@@ -403,6 +403,7 @@ function renderErrors() {
   $('#error-sources').hidden = sources.length < 2;
   $('#error-sources').innerHTML = [['all', 'Everywhere', inTab.length], ...sources.map(src => [src, SOURCE_LABEL[src], inTab.filter(g => g.source === src).length])]
     .map(([id, label, n]) => `<button class="dev-chip" type="button" aria-pressed="${errorSource === id}" data-error-source="${id}">${label}<span class="num">${n}</span></button>`).join('');
+  $('#errors-clear').hidden = !all.length;
   const q = $('#errors-search').value.trim().toLowerCase();
   // Errors before warnings, then the most recent.
   const shown = inTab.filter(g => (errorSource === 'all' || g.source === errorSource) && (!q || g.message.toLowerCase().includes(q)))
@@ -454,6 +455,21 @@ $('#error-sources').addEventListener('click', e => {
   if (c) { errorSource = c.dataset.errorSource; renderErrors(); }
 });
 $('#errors-search').addEventListener('input', renderErrors);
+// Clear every error on the list, with a moment to undo, like deleting one. Only what the page
+// shows is sent, with when each last happened, so one that comes back meanwhile stays.
+$('#errors-clear').addEventListener('click', () => {
+  const kept = dev.errors;
+  if (!kept.length) return;
+  const seen = kept.map(g => ({ id: g.id, lastAt: g.lastAt }));
+  dev.errors = [];
+  renderErrors();
+  const timer = setTimeout(() => api('POST', '/api/dev/errors/clear', { errors: seen }).catch(() => {}), UNDO_SHOW_MS + 300);
+  toast(`${kept.length} error${kept.length === 1 ? '' : 's'} cleared`, () => {
+    clearTimeout(timer);
+    dev.errors = kept;
+    renderErrors();
+  });
+});
 $('#error-list').addEventListener('click', async e => {
   const status = e.target.closest('[data-error-status]');
   if (status) {

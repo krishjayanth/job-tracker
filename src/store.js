@@ -14,6 +14,10 @@ import { recordError } from './errors.js';
 // Demo mode keeps everything in memory only, starting from sample data.
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
 const SAVE_DELAY_MS = 800;
+// However fast changes keep coming, they're written at least this often. A sync saves after
+// every email, usually sooner than SAVE_DELAY_MS, so without it nothing was written until the
+// sync paused, and a restart part-way through lost everything it had read.
+const SAVE_MAX_WAIT_MS = 5_000;
 const UNDO_MS = 10 * 60_000; // how long an action can be undone
 const RETRY_MS = 5_000; // a failed save tries again after this (longer each time)
 const RETRY_LIMIT = 5;
@@ -304,6 +308,52 @@ function interviewTime(app) {
   return fromEmail?.interviewAt ?? null;
 }
 
+// ---- is it the same job? -------------------------------------------------------
+// Emails word a role differently ("Software Engineer Intern" vs "Software Engineer Intern |
+// Enterprise Technology, Summer 2027"), so two roles are the same job when one's words are
+// all in the other. Words that set the level (Senior, II) or the kind of job (Intern, Co-op)
+// must agree, though: "Senior Software Engineer" is a different job from "Software
+// Engineer", which plain containment used to join.
+const LEVEL_WORDS = {
+  senior: 'senior', sr: 'senior', staff: 'staff', principal: 'principal', lead: 'lead',
+  junior: 'junior', jr: 'junior', entry: 'entry', i: '1', ii: '2', iii: '3', iv: '4', v: '5',
+};
+const KIND_WORDS = {
+  intern: 'intern', interns: 'intern', internship: 'intern', coop: 'coop',
+  apprentice: 'apprentice', apprenticeship: 'apprentice', fellow: 'fellow', fellowship: 'fellow',
+};
+// Words that say nothing about which job: seasons and joining words. Numbers (years, job
+// IDs) are left out too.
+const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'for', 'in', 'at', 'to', 'with', 'on', 'or',
+  'summer', 'fall', 'spring', 'winter', 'autumn', 'role', 'position', 'opening', 'job']);
+// "Engineering" and "Engineer", "Systems" and "System" are the same word here.
+const stem = w => (w.length > 5 ? w.replace(/(ing|s)$/, '') : w);
+
+function roleWords(role) {
+  const levels = new Set(), kinds = new Set(), core = new Set();
+  const words = String(role || '').toLowerCase().replace(/\bco-?op\b/g, 'coop').split(/[^a-z0-9]+/);
+  for (const w of words) {
+    if (!w || /^\d+$/.test(w) || FILLER_WORDS.has(w)) continue;
+    if (LEVEL_WORDS[w]) levels.add(LEVEL_WORDS[w]);
+    else if (KIND_WORDS[w]) kinds.add(KIND_WORDS[w]);
+    else core.add(stem(w));
+  }
+  return { levels, kinds, core };
+}
+
+const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+
+// A role that names no actual work ("Intern", "", "Summer 2027") can't tell jobs apart, so
+// it's treated like no role at all.
+export const vagueRole = role => roleWords(role).core.size === 0;
+
+export function sameRole(a, b) {
+  const x = roleWords(a), y = roleWords(b);
+  if (!x.core.size || !y.core.size || !sameSet(x.levels, y.levels) || !sameSet(x.kinds, y.kinds)) return false;
+  const [fewer, more] = x.core.size <= y.core.size ? [x.core, y.core] : [y.core, x.core];
+  return [...fewer].every(w => more.has(w));
+}
+
 // ---- two applications at the same company ----------------------------------------
 // An email joins an application by thread, job ID, or company + role. Applying to the
 // same place again later looks the same by name, so the date the email was sent
@@ -363,6 +413,8 @@ export class Store {
     // too (db.undo), so a restart (every deploy) doesn't take away an Undo just offered.
     this.undoable = new Map(Object.entries(this.db.undo || {}));
     this.persist = persist;
+    this.dirty = false; // saved since the last write (see flush)
+    this.size = 0;      // about how big the tracker is, in characters, as last written or read
     this.saveTimer = null;
     this.writing = Promise.resolve();
     this.revision = 0;
@@ -374,22 +426,33 @@ export class Store {
   // tracker can be kept until it moves (see resumePicture in server.js).
   save() {
     this.revision++;
+    this.dirty = true;
     if (!this.persist) return;
+    const now = Date.now();
+    this.unsavedSince ??= now;
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.flush(), SAVE_DELAY_MS);
+    const wait = Math.max(0, Math.min(SAVE_DELAY_MS, this.unsavedSince + SAVE_MAX_WAIT_MS - now));
+    this.saveTimer = setTimeout(() => this.flush(), wait);
   }
 
   // Write pending changes now (before shutdown, or when a step must be durable).
   // A failed write is noted for the Developer page and tried again shortly (with the latest
   // data), so a database hiccup doesn't lose changes that nothing else would save later.
+  // Nothing saved since the last write means nothing to write: every sync and every idle
+  // tracker let go flushes, and rewriting a whole unchanged tracker each time was most of
+  // the server's traffic to the database.
   flush() {
     clearTimeout(this.saveTimer);
-    if (!this.persist) return Promise.resolve();
+    this.unsavedSince = null;
+    if (!this.persist || !this.dirty) return this.writing;
+    this.dirty = false;
     const value = JSON.stringify(this.db);
+    this.size = value.length;
     this.writing = this.writing
       .then(() => setKv(this.key, value, true))
       .then(() => { this.failures = 0; })
       .catch(err => {
+        this.dirty = true; // still to be written
         this.failures = (this.failures || 0) + 1;
         console.error(`[store] saving ${this.key} failed: ${err.message}`);
         recordError('server', err, { userId: this.key.replace(/^db_/, ''), detail: 'Saving a tracker' });
@@ -420,6 +483,7 @@ export class Store {
   // Swap in another copy of the whole tracker (a backup, say). this.db stays the same
   // object, so anything already holding it sees the change.
   replaceDb(value) {
+    this.dirty = true;
     for (const k of Object.keys(this.db)) delete this.db[k];
     Object.assign(this.db, structuredClone(value));
     this.db.ignored ??= {};
@@ -546,8 +610,10 @@ export class Store {
   }
 
   pruneUndo() {
-    for (const [token, cp] of this.undoable) if (Date.now() - cp.at > UNDO_MS) this.undoable.delete(token);
+    let gone = 0;
+    for (const [token, cp] of this.undoable) if (Date.now() - cp.at > UNDO_MS && this.undoable.delete(token)) gone++;
     this.keepUndo();
+    if (gone) this.save();
   }
 
   // Each time you fix how an email was sorted, counted by kind, so the owner can see
@@ -629,18 +695,14 @@ export class Store {
     if (date) sameCompany = sameCompany.filter(a => !startsNewApplication(a, { date, stage }));
     if (sameCompany.length === 0) return none;
     const several = sameCompany.length > 1;
-    if (role) {
-      // Same job worded slightly differently across emails ("Software Engineer Intern"
-      // vs "Software Engineer Intern | Enterprise Technology") counts as a match.
+    if (!vagueRole(role)) {
+      // Same job worded slightly differently across emails counts as a match (see sameRole).
       // Applied for it more than once: the one still open, else the latest.
-      const r = normalizeCompany(role);
-      const exact = sameCompany.filter(a => {
-        const ar = normalizeCompany(a.role);
-        return ar && (ar.includes(r) || r.includes(ar));
-      }).sort((a, b) => isClosed(a) - isClosed(b) || b.appliedAt.localeCompare(a.appliedAt))[0];
+      const exact = sameCompany.filter(a => sameRole(a.role, role))
+        .sort((a, b) => isClosed(a) - isClosed(b) || b.appliedAt.localeCompare(a.appliedAt))[0];
       if (exact) return { app: exact, guess: false };
       // A different, known role at the same company is a separate application.
-      const unknownRole = sameCompany.filter(a => !a.role);
+      const unknownRole = sameCompany.filter(a => vagueRole(a.role));
       if (unknownRole.length) return { app: unknownRole.at(-1), guess: several, candidates: several ? sameCompany : undefined };
       // Except for assessments: they go to people who already applied, and often name the
       // test ("ACN_HackerRank_AI Native Software Engineer_CL11") rather than the job, so one

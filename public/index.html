@@ -298,10 +298,13 @@
           <h2 id="errors-title">Errors</h2>
           <span class="hint">The same problem is one line, counted. One that comes back after you resolve it opens again.</span>
         </div>
-        <label class="search dev-search">
-          <svg class="icon"><use href="#i-search"/></svg>
-          <input id="errors-search" type="search" placeholder="Find an error" aria-label="Find an error" autocomplete="off">
-        </label>
+        <div class="dev-tools">
+          <label class="search dev-search">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input id="errors-search" type="search" placeholder="Find an error" aria-label="Find an error" autocomplete="off">
+          </label>
+          <button class="btn btn-sm btn-quiet btn-danger" type="button" id="errors-clear" hidden><svg class="icon"><use href="#i-trash"/></svg>Clear all</button>
+        </div>
       </div>
       <div class="stage-tabs plain-tabs" id="error-tabs" role="tablist" aria-label="Filter errors"></div>
       <div class="dev-sources" id="error-sources" role="group" aria-label="Where it happened"></div>

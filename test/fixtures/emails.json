@@ -110,5 +110,17 @@
     "body": "Here are 12 new jobs that match your saved search. Unsubscribe from these alerts at any time." },
   { "note": "Apartment application approved", "job": false,
     "from": "Lakeside Apartments <leasing@lakesideapts.com>", "subject": "Your rental application has been approved",
-    "body": "Congratulations! Your rental application has been approved. Please sign your lease and pay the security deposit to reserve the unit." }
+    "body": "Congratulations! Your rental application has been approved. Please sign your lease and pay the security deposit to reserve the unit." },
+  { "note": "Curly apostrophe in the subject is the only sign it is a confirmation", "job": true, "stage": "applied", "company": "Northwind",
+    "from": "Northwind Careers <careers@northwindtraders.com>", "subject": "We’ve received your application",
+    "body": "Hi Sam, our recruiting team will review your materials for the Marketing Analyst role and be in touch." },
+  { "note": "Non-breaking space inside \"Thank you for applying\"", "job": true, "stage": "applied", "company": "Adatum",
+    "from": "Adatum Talent <talent@adatum.com>", "subject": "Your Adatum candidacy",
+    "body": "Hi Sam,\n\nThank\u00a0you for applying for the Product Manager position. We will review it shortly." },
+  { "note": "Curly apostrophe in a withdrawal confirmation", "job": true, "stage": "withdrawn", "company": "Proseware",
+    "from": "Proseware Recruiting <jobs@proseware.com>", "subject": "Your status at Proseware",
+    "body": "Hi Sam, this confirms you’ve withdrawn your application for the Product Designer role. We wish you the best." },
+  { "note": "Zero-width spaces hidden inside a rejection", "job": true, "stage": "rejected", "company": "Fourth Coffee",
+    "from": "Fourth Coffee Careers <careers@fourthcoffee.com>", "subject": "Your application to Fourth Coffee",
+    "body": "Hi Sam, thank you for your time. Un\u200bfortunately we have decided to pursue other applicants for the Barista Trainer role." }
 ]

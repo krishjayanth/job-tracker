@@ -239,3 +239,35 @@ test("re-scanning one application counts its emails as they're read, then clears
   } finally { failing.restore(); }
   assert.equal(mailbox.isRescanningApplication('g1'), false);
 });
+
+test('a sync that finds nothing new leaves the tracker unwritten, but still says when it checked', async () => {
+  const { store, mailbox } = await mailboxFor('quiet', tracker());
+  mailbox.getClient = () => null;
+  const stub = stubGmail(['m1']); // only an email already read
+  try {
+    // The first one in a long while moves lastSync on and saves it.
+    await mailbox.sync();
+    const saved = store.db.lastSync;
+    assert.notEqual(saved, '2026-10-01T00:00:00.000Z');
+    const revision = store.revision;
+    // Every few minutes after that: nothing to write, so nothing is written.
+    await new Promise(r => setTimeout(r, 5));
+    await mailbox.sync();
+    assert.equal(store.revision, revision, 'no save');
+    assert.equal(store.db.lastSync, saved, 'lastSync kept until it is worth writing');
+    assert.ok(mailbox.lastChecked() > saved, 'the page still shows the latest check');
+  } finally { stub.restore(); }
+});
+
+test('the same sync error every few minutes is written once', async () => {
+  const { store, mailbox } = await mailboxFor('failing', tracker());
+  mailbox.getClient = () => null;
+  const stub = stubGmail(['m9'], { failOn: 'm9' });
+  try {
+    await assert.rejects(mailbox.sync());
+    const revision = store.revision;
+    await assert.rejects(mailbox.sync());
+    assert.equal(store.revision, revision);
+    assert.match(store.db.lastSyncError, /couldn't reach Gmail/);
+  } finally { stub.restore(); }
+});
