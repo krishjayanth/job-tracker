@@ -23,7 +23,7 @@ chat: from then on Claude only opens pull requests.
    `owner approval` holds the revert, ask the owner straight away. Check the site again, tell the owner, and merge nothing
    else that day. If the site is down and that's too slow, the owner can roll back in Render.
 
-One change at a time: the next one is merged only after the last one is live and well. There's no limit on merges a day.
+One change at a time: the next one starts after the last one is live and well. There's no limit on merges a day.
 
 ## What waits for a yes
 
