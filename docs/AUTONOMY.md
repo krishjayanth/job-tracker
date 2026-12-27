@@ -44,7 +44,9 @@ get past the check is never fine, and neither is loosening a test to make it pas
 **Saying yes:** the owner adds the `approved-by-owner` label to the pull request. New commits take it off again. Claude
 adds the label only when the owner has said yes to that pull request, in chat.
 
-It's a guard against mistakes, not a lock: Claude works through the owner's GitHub account, which could get past it.
+It's a guard against mistakes, not a lock: Claude works through the owner's GitHub account, which could get past it, and
+a pull request that edits `.github/workflows/approval.yml` runs its own version of the check. Claude never merges a
+change to that file without a yes, even if the check passes.
 
 ## When to stop and tell the owner
 
