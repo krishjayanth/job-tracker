@@ -29,6 +29,16 @@ test('dashboard scripts never declare the same top-level name twice', () => {
   assert.deepEqual(clashes, []);
 });
 
+// On a phone the top bar's buttons show only their icon. The hidden words no longer count as
+// the button's name, so without one of its own a screen reader just says "button".
+test('the top bar buttons keep a name when only their icon shows', () => {
+  const html = fs.readFileSync('public/index.html', 'utf8');
+  const bar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+  const buttons = bar.match(/<button\b[^>]*>/g);
+  assert.ok(buttons.length >= 4, 'found the top bar buttons');
+  assert.deepEqual(buttons.filter(b => !/\s(aria-label|title)="[^"]+"/.test(b)), []);
+});
+
 // The names a `const|let|var|class` line declares: `let a = 1, b = null;` declares two.
 // Split at commas outside brackets, strings and templates, up to the end of the statement.
 function topLevelNames(rest) {
