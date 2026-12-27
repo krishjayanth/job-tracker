@@ -1,0 +1,31 @@
+# Holds back pull requests that need the owner's yes (docs/AUTONOMY.md has the rules).
+#
+# pull_request_target runs this file and the script as they are on main, so a pull request
+# can't loosen the check it's judged by. It must therefore never check out or run anything
+# from the pull request itself: the script only reads the list of changes from GitHub.
+name: Approval
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited] # edited: also when its base branch changes
+
+permissions:
+  contents: read
+  pull-requests: write # to take an old yes off when new commits arrive
+
+jobs:
+  approval:
+    name: owner approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/needs-approval.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -2,3 +2,7 @@ node_modules/
 data/
 credentials.json
 .env
+.env.*
+!.env.example
+*.bak
+*.bak.part

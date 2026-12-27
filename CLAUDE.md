@@ -15,13 +15,22 @@ npm start           # real run with .env (needs GOOGLE_CLIENT_ID/SECRET)
 npm test            # all suites: node --test "test/*.test.js"
 node --test test/store.test.js                          # one file
 node --test --test-name-pattern="findApplication" test/store.test.js   # one test by name
+npm run test:browser   # opens every main page of the demo in the installed Chrome or Edge, headless
+npm run test:db     # backup and restore against a local Postgres (TEST_DATABASE_URL); CI runs it
+npm run check-live -- <commit>   # after a merge: waits until the site runs it, then checks it
 npm run eval        # score the rules classifier on test/fixtures/emails.json
 npm run eval -- --groq   # also score Groq (needs GROQ_API_KEY)
 ```
 
 `.claude/launch.json` defines `nuj` and `nuj-demo` preview servers (port 5178). There is no build step, linter
 or bundler. CI (`.github/workflows/ci.yml`) runs `npm test` on Node 22 and 24, then boots `--demo` and checks
-`/healthz` and that `/api/state` returns 30+ applications — keep demo data (`src/demo.js`) above that.
+`/healthz` and that `/api/state` returns 30+ applications — keep demo data (`src/demo.js`) above that. It also runs `test:browser` and `test:db`,
+and `.github/workflows/approval.yml` holds changes that need the owner's yes.
+
+## Working without review
+
+Read [`docs/AUTONOMY.md`](docs/AUTONOMY.md) before opening or merging a pull request: it says what may be merged
+without the owner, what waits for the `approved-by-owner` label, and when to stop. Every merge to `main` goes live.
 
 ## Architecture
 
@@ -94,6 +103,10 @@ defines (functions called later can use anything). D3 is served from `node_modul
   `src/errors.js` where something fails; it groups by a fingerprint of the message, strips email addresses and
   never throws. The owner-only `/api/dev/overview` combines it with `accountSummary()` (`src/accounts.js`). Keep
   that page to counts and dates: the privacy policy promises no one reads others' applications or emails.
+- **Health.** `/healthz` only says the app is running, and which commit: Render restarts the app when it fails, so it
+  must not depend on the database. `/healthz/ready` (`src/health.js`) answers 503 when storage can't be read.
+- **Backups (`src/backup.js`).** `npm run backup` writes every row to one encrypted file on this computer;
+  `npm run restore` puts one back. Never upload one from CI: the repository is public, and so are its artifacts.
 - **Releases.** `src/releases.js`: bump `LATEST_RELEASE.id` to show a "What's new" once (copy written for users,
   not developers); change `RESCAN_ID` to re-read everyone's (non-owner) emails once after a sorting change.
 

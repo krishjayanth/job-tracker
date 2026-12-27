@@ -102,6 +102,37 @@ https://nuj.onrender.com/api/cron/sync?key=<CRON_SECRET>
 Copy `CRON_SECRET` from Render's Environment tab. This keeps the service awake and syncing. It fits within Render's
 free 750 hours a month as long as it's your only free service.
 
+## Backups
+
+`npm run backup` saves everything in the database to one encrypted file on your computer. Backups hold other people's
+applications and Gmail sign-ins, so keep them somewhere only you can open, and never in the repository or on GitHub.
+
+1. Create a file called `.env.backup` in the project folder (git ignores it):
+
+   ```
+   DATABASE_URL=<the same Supabase string as on Render>
+   DATABASE_CA=<path to Supabase's certificate file>
+   BACKUP_KEY=<a long random password, 20 characters or more>
+   BACKUP_DIR=<a folder outside the project>
+   ```
+
+2. Save `BACKUP_KEY` in your password manager too. Without it, no backup can be opened.
+3. Run `npm run backup`. It says what it saved, and deletes backups older than 14 days (`BACKUP_DAYS`). Schedule it daily.
+
+Someone who deletes their account stays in older backups until those are deleted, so keep the privacy policy's
+"Keeping and deleting your data" true to how you do this.
+
+**Putting one back.** Try it on a spare, empty database first:
+
+```bash
+RESTORE_DATABASE_URL=<spare database> npm run restore -- <backup file>
+```
+
+`RESTORE_DATABASE_CA` is for its certificate, if it needs one. It refuses a database that already has data unless you add
+`--force`, which replaces everything in it. Before restoring over the live database, suspend the Render service (or it
+writes its own copy back), and afterwards delete again any account deleted since the backup. Gmail sign-ins and
+Groq keys only open with the same `SESSION_SECRET` as before.
+
 ## Moving an existing deployment to the nuj address
 A service created under another name (e.g. `job-tracker-ab12.onrender.com`) keeps that address. To move to
 `nuj.onrender.com`:

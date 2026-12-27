@@ -7,6 +7,11 @@
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "demo": "node server.js --demo",
     "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node --test \"test/browser/*.test.js\"",
+    "test:db": "node --test \"test/db/*.test.js\"",
+    "backup": "node --env-file-if-exists=.env.backup scripts/backup.js",
+    "restore": "node --env-file-if-exists=.env.backup scripts/restore.js",
+    "check-live": "node scripts/check-live.js",
     "migrate": "node --env-file-if-exists=.env scripts/migrate-to-db.js",
     "copy-db": "node scripts/copy-db.js",
     "eval": "node scripts/eval.js"

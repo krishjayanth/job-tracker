@@ -52,6 +52,15 @@ async function call(method, path, body) {
 }
 const firstApp = async () => (await call('GET', '/api/state')).body.applications[0];
 
+test('the health checks say the app is running and its storage answers', async () => {
+  const up = await call('GET', '/healthz');
+  assert.equal(up.status, 200);
+  assert.equal(up.body.ok, true);
+  assert.ok('version' in up.body);
+  const ready = await call('GET', '/healthz/ready');
+  assert.deepEqual([ready.status, ready.body], [200, { ok: true }]);
+});
+
 test('the state has the demo applications, each with its chart path', async () => {
   const { status, body } = await call('GET', '/api/state');
   assert.equal(status, 200);

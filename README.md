@@ -331,7 +331,8 @@ There are 269 tests, written with the built-in `node:test` runner and no test de
   routes against a stand-in compiler (nothing is sent before consent)
 - the dashboard fingerprint that tells an open tab a newer version is live
 
-CI runs them on every push, then boots the app in demo mode and checks the API.
+CI runs them on every push, then boots the app in demo mode and checks the API. It also opens every main page in a real
+browser (`npm run test:browser`), and backs up and restores a throwaway Postgres (`npm run test:db`).
 
 ### Measuring sorting
 
@@ -386,10 +387,13 @@ also shows how often people fix sorting across all accounts.
 | [`src/rescan-all.js`](src/rescan-all.js) | That one-time re-scan of everyone's emails |
 | [`src/access.js`](src/access.js) | Invite requests from the landing page, and rate limits |
 | [`src/dbcopy.js`](src/dbcopy.js) | Copying every row between two databases (`npm run copy-db`) |
+| [`src/backup.js`](src/backup.js) | Encrypted backups of the database, and putting one back |
+| [`src/health.js`](src/health.js) | Whether storage answers, for `/healthz/ready` |
 | [`src/demo.js`](src/demo.js) | Sample data for demo mode |
 | [`public/`](public/) | Dashboard: `index.html`, `styles.css`, and its scripts in `public/js/` (one per page or part, loaded in order) |
 | [`src/input.js`](src/input.js) | Checks on the text fields the API is sent |
 | [`test/`](test/) | Test suites, and the labeled emails in `test/fixtures/` |
+| [`scripts/needs-approval.js`](scripts/needs-approval.js) | Which pull requests wait for the owner (see [docs/AUTONOMY.md](docs/AUTONOMY.md)) |
 | [`scripts/eval.js`](scripts/eval.js) | Scores sorting on the labeled emails |
 
 ## Deploy your own

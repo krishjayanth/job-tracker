@@ -2,7 +2,8 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { initStorage, flushAll, refresh, newId, typedDeadline, getKv, setKv, deleteKv, setFile } from './src/store.js';
+import { initStorage, flushAll, refresh, newId, typedDeadline, getKv, setKv, deleteKv, setFile, pingStorage } from './src/store.js';
+import { readiness } from './src/health.js';
 import { LATEST_RELEASE, RESCAN_ID } from './src/releases.js';
 import { rescanEveryoneOnce, rescanAccount } from './src/rescan-all.js';
 import { addRequest, listRequests, pendingCount, setRequestStatus, tooMany } from './src/access.js';
@@ -57,7 +58,15 @@ app.use(express.json({ limit: '200kb' }));
 app.use((req, res, next) => { req.body ??= {}; next(); });
 
 // --- public routes (no sign-in needed) ---------------------------------------
-app.get('/healthz', (req, res) => res.json({ ok: true }));
+// Render restarts the app when /healthz fails, which can't fix a database that's down and
+// would lose changes still waiting to be written. So it only says the app is running, and
+// which commit (null off Render); /healthz/ready says whether storage answers too.
+app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.RENDER_GIT_COMMIT || null }));
+const storageReady = readiness(pingStorage);
+app.get('/healthz/ready', async (req, res) => {
+  const ok = await storageReady();
+  res.status(ok ? 200 : 503).json({ ok });
+});
 
 // A page that words sign-up for how it works here: open, or by invite (see markSignup).
 const signupPage = file => (req, res) => res.type('html').send(markSignup(fs.readFileSync(path.resolve(file), 'utf8')));
