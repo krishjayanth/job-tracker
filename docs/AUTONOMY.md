@@ -23,8 +23,7 @@ chat: from then on Claude only opens pull requests.
    `owner approval` holds the revert, ask the owner straight away. Check the site again, tell the owner, and merge nothing
    else that day. If the site is down and that's too slow, the owner can roll back in Render.
 
-One change at a time: the next one starts after the last one is live and well. At most two merges a day to begin with;
-a revert doesn't count towards them.
+One change at a time: the next one is merged only after the last one is live and well. There's no limit on merges a day.
 
 ## What waits for a yes
 
@@ -51,7 +50,7 @@ something urgent, such as a security problem or a broken site, is asked about so
 first when choosing what to work on.
 
 **Saying yes:** the owner says yes in chat to each pull request by name or number. Claude then adds the `approved-by-owner`
-label and merges it, still one at a time and at most two a day. If the label is there and Claude didn't add it, Claude
+label and merges it, still one at a time. If the label is there and Claude didn't add it, Claude
 confirms in chat before merging. A yes covers the pull request as it stood when the owner said it: new commits take the
 label off, and Claude asks again before putting it back. No answer means no.
 
