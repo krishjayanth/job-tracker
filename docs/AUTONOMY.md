@@ -3,8 +3,9 @@
 How Claude works on this repository on its own: what it may merge, what waits, and when it stops. The owner can
 change any of this at any time; Claude can't change it without a yes.
 
-**Merging without the owner is off until they say, in a chat with Claude, that it's on.** Until then Claude opens
-pull requests and the owner merges them.
+**Merging without the owner is on** (they said so in chat on 2026-12-27), for changes that `owner approval` passes and that
+nothing below says to ask about first. Everything else waits for a yes. The owner can turn it off again by saying so in
+chat: from then on Claude only opens pull requests.
 
 ## One change, start to finish
 
@@ -41,8 +42,14 @@ The check only sees files and lines, so Claude also asks first about anything th
 looks or works in a big way, or that the check missed but belongs on this list. Splitting or rewording a change to
 get past the check is never fine, and neither is loosening a test to make it pass.
 
-**Saying yes:** the owner adds the `approved-by-owner` label to the pull request. New commits take it off again. Claude
-adds the label only when the owner has said yes to that pull request, in chat.
+**Asking:** the owner shouldn't have to open GitHub. Changes that wait stay open as pull requests, and Claude asks about them
+together, once a week, in chat: for each one, what changes for people, why it was held, and what could go wrong. Only
+something urgent, such as a security problem or a broken site, is asked about sooner. Changes that don't need a yes come
+first when choosing what to work on.
+
+**Saying yes:** the owner says yes in chat to each pull request by name or number, or adds the `approved-by-owner` label
+themselves. Claude then adds the label and merges it. A yes covers the pull request as it was described: new commits take
+the label off, and anything beyond what was described is asked about again. No answer means no.
 
 It's a guard against mistakes, not a lock: Claude works through the owner's GitHub account, which could get past it, and
 a pull request that edits `.github/workflows/approval.yml` runs its own version of the check. Claude never merges a
