@@ -28,7 +28,7 @@
 
   <main class="legal">
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated December 12, 2026</p>
+    <p class="updated">Last updated December 27, 2026</p>
 
     <div class="summary">
       <strong>The short version</strong>
@@ -106,7 +106,7 @@
       <li><strong>LaTeX-on-HTTP</strong> (latex.ytotech.com, a free online LaTeX compiler), only after you choose Allow when you first build a resume in LaTeX. Each time a LaTeX version of your resume is built into a PDF (when you make it, edit its LaTeX, or accept a rewrite on it), that version's LaTeX is sent, including your name and contact details at the top. Nothing else is sent: no applications, emails or other versions. The PDF it returns is kept with the version. The service is run by its own developers and governed by their terms.</li>
       <li><strong>Company logos</strong> (Wikidata, Google, DuckDuckGo and the companies' own sites). To show a company's logo, the app's server works out the company's web site: from the address it emailed you from or the job link you saved, or else by its name, by visiting that name's .com site (for example, stripe.com) or looking the name up on Wikidata. It then gets the site's icon from the site itself or from Google's or DuckDuckGo's icon service, and keeps it for everyone. Only a company's name or web address is sent, from the app's server: your browser never contacts these services, and nothing about you or your application goes with it. A company with no site found shows its first letter instead.</li>
       <li><strong>Render</strong> (hosting). The app runs on Render's servers.</li>
-      <li><strong>Supabase</strong> (database). Your applications, the email details listed above, your resume text and PDFs, your Google tokens and your encrypted Groq key are stored in a Postgres database hosted by Supabase.</li>
+      <li><strong>Supabase</strong> (database). Your applications, the email details listed above, your resume text and PDFs, your Google tokens and your encrypted Groq key are stored in a Postgres database hosted by Supabase. The person who runs nuj also keeps encrypted backups of this database on their own computer (see <a href="#retention">Keeping and deleting your data</a>).</li>
       <li><strong>Google</strong>, to sign you in and to read Gmail as described above.</li>
     </ul>
     <p>We may also disclose information if required by law, or to protect the security of the app and its users.</p>
@@ -131,8 +131,9 @@
       <li><strong>Delete a tailored resume or a fact</strong> on the Resume insights page. It's removed straight away.</li>
       <li><strong>Disconnect Gmail</strong> in the app's Settings. Your stored Google tokens are deleted, the app's Gmail access is cancelled at Google, and it stops reading your inbox.</li>
       <li><strong>Remove access from Google's side</strong> at any time at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</li>
-      <li><strong>Delete everything</strong> with "Delete my account" in the app's Settings. Your applications, email details, resumes, facts, Google tokens, Groq key and any problem reports you sent are deleted straight away, and the app's Gmail access is cancelled at Google. Copies in the database provider's backups expire on their own schedule. You can also <a href="#contact">contact us</a> and we'll delete all data stored for your account within 30 days.</li>
+      <li><strong>Delete everything</strong> with "Delete my account" in the app's Settings. Your applications, email details, resumes, facts, Google tokens, Groq key and any problem reports you sent are deleted straight away, and the app's Gmail access is cancelled at Google. Copies in the database provider's backups expire on their own schedule, and copies in our own backups are deleted within 30 days. You can also <a href="#contact">contact us</a> and we'll delete all data stored for your account within 30 days.</li>
     </ul>
+    <p><strong>Backups.</strong> So your data isn't lost if something goes wrong, the person who runs nuj regularly saves an encrypted copy of the whole database on their own computer. It includes everything stored for your account. Copies are used only to put nuj's data back or to check that a copy works, never to look through anyone's applications or emails. Anything you delete, including your account, stays in the copies made before then until they're deleted, normally after 14 days and always within 30. If we ever have to put a copy back, something you deleted recently could return. We'll delete again any accounts we know were deleted, and you can delete anything else again yourself.</p>
     <p>Data held by Groq and OpenAI is governed by their own policies.</p>
 
     <h2>Children</h2>
