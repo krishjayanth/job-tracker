@@ -83,12 +83,14 @@ function renderResume() {
   if (view !== 'resume' || !resume) return;
   const { versions, insights: ins } = resume;
   const since = $('#resume-since');
-  if (!versions.length) {
+  // Tailored resumes and My facts stand on their own: they stay within reach after the resume
+  // they were made from is deleted.
+  if (!versions.length && !resume.tailor.list.length && !resume.tailor.facts.length) {
     since.textContent = '';
     $('#resume-body').innerHTML = resumeEmptyHtml();
     return;
   }
-  since.textContent = !ins.total && resume.ai?.available ? 'No applications yet, so the AI grades your resume on its own for now.' : '';
+  since.textContent = versions.length && !ins.total && resume.ai?.available ? 'No applications yet, so the AI grades your resume on its own for now.' : '';
   const key = focusKey();
   const { selectionStart: from, selectionEnd: to } = document.activeElement;
   $('#resume-body').innerHTML = resumeTabsHtml() + resumeTabBody();
