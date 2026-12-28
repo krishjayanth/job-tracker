@@ -19,8 +19,13 @@ const written = items => items.reduce((out, it, i) => {
   return out + (last && it.x - (last.x + last.w) > 0.15 * (it.h || 10) && !/\s$/.test(out) ? ' ' : '') + it.str;
 }, '').trim();
 
-// Where the empty strip between two columns is, or null for a page with one. Dates set at the
-// right of a one-column page aren't a column: they're few and short, and bullets run across.
+// Dates and places set to one side of ordinary lines aren't a column, however many there are.
+const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|spring|summer|fall|autumn|winter)[a-z]*\\.?';
+const DATES = new RegExp(`^(?:expected|graduat\\w+|since|class of)?\\W*(?:${MONTH}|present|current|now|ongoing|to|\\d{1,2}/|(?:19|20)\\d\\d|[\\s,'’/–—-])+$`, 'i');
+const PLACE = /^(?:remote|hybrid|on-?site|[A-Z][\p{L}.' -]{1,30},\s*(?:[A-Z]{2,3}|[A-Z]\p{Ll}+(?: [A-Z]\p{Ll}+)?))$/u;
+const aside = s => DATES.test(s) || PLACE.test(s) || s.split(/\s*[|·,]\s+/).every(x => DATES.test(x) || PLACE.test(x));
+
+// Where the empty strip between two columns is, or null for a page with one.
 function gutterOf(rows, width) {
   const total = rows.reduce((n, r) => n + written(r.items).length, 0);
   let best = null;
@@ -29,8 +34,8 @@ function gutterOf(rows, width) {
     for (const r of rows) {
       if (r.items.some(i => i.x < x - 1 && i.x + i.w > x + 1)) { across++; continue; }
       const l = written(r.items.filter(i => i.x < x)), g = written(r.items.filter(i => i.x >= x));
-      if (l) { left++; leftChars += l.length; }
-      if (g) { right++; rightChars += g.length; }
+      if (l && !aside(l)) { left++; leftChars += l.length; }
+      if (g && !aside(g)) { right++; rightChars += g.length; }
     }
     if (across > Math.max(3, rows.length * 0.15) || left < 6 || right < 6 || leftChars < total * 0.15 || rightChars < total * 0.15) continue;
     if (!best || across < best.across) best = { x, across };

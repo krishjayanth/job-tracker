@@ -46,6 +46,19 @@ test('dates at the right of an ordinary page are not a column', async () => {
   });
   const r = await extractText(file);
   assert.deepEqual([r.order, r.other], [undefined, undefined]);
+  // Many short jobs, each with its place and dates at the right.
+  const short = await extractText(await pdfOf(put => {
+    let y = 740;
+    for (let j = 0; j < 6; j++) {
+      put(`Company ${j}`, 50, y); put('Springfield, Illinois', 460, y);
+      put('Software Engineer', 50, y - 15); put(j ? 'June 2024 - August 2024' : 'June 2026 - Present', 440, y - 15);
+      put('- Built the sign-in page', 50, y - 30); put('- Fixed bugs people reported', 50, y - 45);
+      y -= 65;
+    }
+  }));
+  assert.equal(short.order, undefined);
+  const awards = await extractText(await pdfOf(put => { for (let i = 0; i < 14; i++) { put(`Certificate in subject number ${i}`, 50, 740 - i * 18); put(`May 20${10 + i}`, 480, 740 - i * 18); } }));
+  assert.equal(awards.order, undefined);
 });
 
 const docx = async body => {
@@ -106,6 +119,28 @@ test("a real bullet under the wrong employer, or used twice, isn't trusted", () 
   assert.equal(checkStructure(read(entry('Data Club', [CUT, REPORTS]), entry('Harbor Labs', [TASKS, SITE])), TEXT), null, 'swapped');
 });
 
+test('a job with its title first, two at one employer, and other ordinary layouts are read as they are', () => {
+  const ok = (sections, text, why) => assert.ok(checkStructure({ sections: sections.map(s => ({ skills: [], items: [], entries: [], kind: 'entries', ...s })) }, text), why);
+  const no = (sections, text, why) => assert.equal(checkStructure({ sections: sections.map(s => ({ skills: [], items: [], entries: [], kind: 'entries', ...s })) }, text), null, why);
+  const JOBS = 'EXPERIENCE\nSoftware Intern\nHarbor Labs\n• Cut API calls with Redis\n• Wrote tests\nSoftware Intern\nData Club\n• Ran weekly demos\n• Wrote tests';
+  const [A, T, D] = ['Cut API calls with Redis', 'Wrote tests', 'Ran weekly demos'];
+  ok([{ title: 'EXPERIENCE', entries: [entry('Software Intern', [A, T], 'Harbor Labs'), entry('Software Intern', [D, T], 'Data Club')] }], JOBS, 'the same line at two jobs');
+  no([{ title: 'EXPERIENCE', entries: [entry('Software Intern', [A, T], 'Data Club'), entry('Software Intern', [D, T], 'Harbor Labs')] }], JOBS, 'employers swapped');
+  no([{ title: 'EXPERIENCE', entries: [entry('Software Intern', [A, T, D, T], 'Harbor Labs')] }], JOBS, 'two jobs run into one');
+  const UP = 'EXPERIENCE\nAcme Springfield, Illinois\nSenior Software Engineer 2024 – Present\n• Ran the platform move\nSoftware Engineer 2022 – 2024\n• Built the billing page';
+  ok([{ title: 'EXPERIENCE', entries: [entry('Senior Software Engineer', ['Ran the platform move'], 'Acme'), entry('Software Engineer', ['Built the billing page'], 'Acme')] }], UP, 'a promotion');
+  const SMALL = 'Software Engineer who likes maps\nPROJECTS\nTrail Finder | Swift\n• Published it to 300 people\niOS Weather | Swift\n• Showed rain by the hour\nAWARDS\n• Lakeside Scholar\n• Hackathon winner';
+  ok([{ title: 'PROJECTS', kind: 'projects', entries: [{ ...entry('Trail Finder', ['Published it to 300 people'], ''), tech: 'Swift' }, { ...entry('iOS Weather', ['Showed rain by the hour'], ''), tech: 'Swift' }] },
+    { title: 'AWARDS', entries: [entry('', ['Lakeside Scholar', 'Hackathon winner'], '')] }], SMALL, 'a small first letter, and awards with no title');
+  const LONG = `SUMMARY\n${'I build careful software for people who ship things by sea and by road, '.repeat(10)}always\nEXPERIENCE\nHarbor Labs\n• Led three projects across two teams\n• Wrote tests`;
+  ok([{ title: 'SUMMARY', kind: 'list', items: [LONG.split('\n')[1]] }, { title: 'EXPERIENCE', entries: [entry('Harbor Labs', ['Led three projects across two teams', 'Wrote tests'], '')] }], LONG, 'a long summary');
+  // A Word file's text has no bullet marks.
+  const WORD = 'Experience\nHarbor Labs\nSoftware Intern\nLed three projects across two teams\nWrote tests\nProjects\nTrail Finder\nPublished it to 300 people';
+  const words = (labs, trail) => [{ title: 'Experience', entries: [entry('Harbor Labs', labs)] }, { title: 'Projects', kind: 'projects', entries: [entry('Trail Finder', trail, '')] }];
+  ok(words(['Led three projects across two teams', 'Wrote tests'], ['Published it to 300 people']), WORD, 'no bullet marks');
+  no(words(['Led three projects across two teams', 'Wrote tests', 'Published it to 300 people'], []), WORD, 'a project moved to a job');
+});
+
 // ---- the same words, another meaning ----
 test('a rewrite may not change what was done, by whom, or what a number measures', () => {
   const kinds = (line, source) => changedMeaning(line, source).map(x => x.kind);
@@ -119,6 +154,9 @@ test('a rewrite may not change what was done, by whom, or what a number measures
     ['Launched a scheduling app', 'Planned a scheduling app', 'unsure'],
     ['Saved 20 hours a week', 'Saved up to 20 hours a week', 'unsure'],
     ['Increased errors by 15%', 'Reduced errors by 15%', 'direction'],
+    ['Cut compute costs', 'Helped cut compute costs', 'helped'],
+    ['Built the company website', 'Assisted in building the company website', 'helped'],
+    ['Migrated the billing database with Terraform', 'Helped migrate the billing database with Terraform', 'helped'],
   ]) assert.ok(kinds(line, source).includes(kind), `${line} / ${source}: ${kinds(line, source)}`);
   for (const [line, source] of [
     ['Reduced API calls by 40% by adding a Redis cache', 'Cut API calls by 40% with a Redis cache in front of FastAPI services'],
@@ -128,6 +166,15 @@ test('a rewrite may not change what was done, by whom, or what a number measures
     ['Supported the migration of the billing database', 'Helped migrate the billing database'],
     ['Co-led a campus assistant that hit 90% accuracy on 179 questions', 'Co-led a campus assistant to 90% accuracy on 179 questions'],
     ['Kept quality high through 90+ pull request reviews', 'Reviewed 90+ pull requests'],
+    ['Built a REST API serving 10,000 users', 'Built a REST API supporting 10,000 users'],
+    ['Built a tool used by 200 students to find housing', 'Built a tool helping 200 students find housing'],
+    ['Cut login failures by 30% with clearer messages', 'Reduced failed logins by 30% with clearer messages'],
+    ['Shipped zero-downtime deploys', 'Shipped deploys without downtime'],
+    ['Wrote 20 legal memos', 'Drafted 20 legal memos'],
+    ['Ran weekly sprint meetings for the platform team', 'Ran sprint planning for the platform team'],
+    ['Hosted the service on EC2', 'Deployed a Flask backend to EC2'],
+    ['Processed 2M rows a day', 'Built a pipeline handling 2M records daily'],
+    ['Taught 30 students Python', 'Taught a class of 30 in Python'],
   ]) assert.deepEqual(kinds(line, source), [], line);
   assert.match(lineProblems('Cut costs by 40%', [{ text: 'Cut API calls by 40%' }], '')[0], /"40" was about something else/);
 });

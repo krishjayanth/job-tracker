@@ -12,9 +12,11 @@ try {
     const { getDocumentProxy, extractText } = await import('unpdf');
     const pdf = await getDocumentProxy(new Uint8Array(bytes));
     text = (await extractText(pdf, { mergePages: true })).text;
+    parentPort.postMessage({ text, more: true }); // kept if looking for columns takes too long
     columns = await (async () => {
+      if (pdf.numPages > 10) return null; // no resume, and read as written
       const pages = [];
-      for (let n = 1; n <= Math.min(pdf.numPages, 10); n++) {
+      for (let n = 1; n <= pdf.numPages; n++) {
         const page = await pdf.getPage(n);
         const { items } = await page.getTextContent();
         pages.push({ width: page.view[2] - page.view[0], items: items.filter(i => i.str).map(i => ({ str: i.str, x: i.transform[4] - page.view[0], y: i.transform[5], w: i.width, h: i.height })) });
@@ -24,6 +26,7 @@ try {
   } else {
     const { default: mammoth } = await import('mammoth');
     text = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value;
+    parentPort.postMessage({ text, more: true });
     columns = await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) })
       .then(r => readTables(r.value), () => null);
   }

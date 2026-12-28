@@ -107,21 +107,27 @@ export function unsupported(line, evidence, { results = true } = {}) {
 // A line can use only the person's own words and numbers and still not say what they said:
 // "Cut API calls by 40%" isn't "Cut costs by 40%", helping isn't doing, and a plan isn't a
 // result. Like the rest, strict: what's unclear goes back to their own words.
-const NOT = /\b(?:not|never|no|none|without|cannot|unable|failed|\w+n['’]t)\b/i;
-const HELPED = /\b(?:help(?:ed|ing|s)?|assist(?:ed|ing|s)?|support(?:ed|ing|s)?|contribut\w+|shadow(?:ed|ing)|participat\w+)\b/i;
-const SHARED = /\b(?:help\w*|assist\w*|support\w*|contribut\w*|shadow\w*|participat\w*|co-?\w+|collaborat\w*|partner\w*|team\w*|with|alongside|join\w*|part of)\b/i;
-const UNSURE = [/\b(?:plan(?:s|ned|ning)?|propos\w+|intend\w*)\b/i, /\b(?:estimat\w+|project(?:ed|ion|ions)|expect\w*|potential\w*|forecast\w*)\b/i, /\b(?:prototyp\w*|mock-?ups?|proof of concept|simulat\w+|draft\w*)\b/i, /\bup to\b/i];
+const NOT = /\b(?:not|never|cannot|unable to|failed to|\w+n['’]t)\b/i;
+const NONE = /\b(?:without|no|none|zero|nothing)\b|\w(?:-free|less)\b/i;
+// The person's own part in it, not what the thing they made does ("a tool helping students").
+const HELPED = /\b(?:helped|assisted|contributed|participated|shadowed)\b|^\W*(?:help|assist|support(?:ed|ing)?|contribute|helping|assisting|contributing|shadowing)\b/i;
+const SHARED = /\b(?:help(?:ed|ing)|assist(?:ed|ing)|support(?:ed|ing)|contribut(?:ed|ing|or|ions?)|shadow(?:ed|ing)|participat(?:ed|ing)|co-\w+|co(?:authored|founded|wrote|led|developed|created)|collaborat\w*|partnered|partnering|teams?|teammates?|alongside|join(?:ed|ing)|part of|with (?:(?:a|an|the|my|our|other|two|three|four|five|\d+)\s+)?(?:\w+\s+){0,2}(?:engineers?|people|colleagues?|students?|developers?|designers?|others|classmates?|members?|staff|peers?))\b/i;
+const UNSURE = [/\b(?:planned|proposed|intended to|planning to)\b/i, /\b(?:estimated?|projected|expected|potential(?:ly)?|forecast(?:ed)?)\b/i, /\b(?:prototyp\w*|mock-?ups?|proof of concept|simulated)\b/i, /\bup to\b/i];
 const UP = /\b(?:increas\w+|rais(?:ed|ing)|gr[eo]w\w*|boost\w*|improv\w+)\b/i, DOWN = /\b(?:cut(?:ting)?|reduc\w+|decreas\w+|lower\w*|shr[aiu]nk\w*|drop\w*)\b/i;
 // What a number counts: the words just before it and after it, up to where how it was done starts.
 const HOW = /^(?:by|with|using|via|through|from|after|while|when|and|which|that|for|across|in|on|at)$/;
 const FILLER = new Set('a an the of to by its their our my this these more less than over about around nearly almost only just per each every up down total new was were is are it be been as'.split(' '));
-const stem = w => w.replace(/(?:ing|ed|es|er|e)$/, '');
+const stem = w => ALIKE.get(w) ?? w.replace(/(?:ing|ed|es|er|e)$/, '');
+// Different words for the same thing being counted.
+const ALIKE = new Map([['record', 'row', 'entry'], ['student', 'class', 'learner', 'pupil'], ['user', 'people', 'person', 'customer', 'visitor', 'member'], ['day', 'daily'], ['week', 'weekly'], ['month', 'monthly'], ['year', 'yearly', 'annually', 'annual'],
+  ['bug', 'defect', 'issue'], ['cost', 'spend', 'spending'], ['time', 'latency'], ['test', 'testing']].flatMap(([first, ...others]) => [[first, first], ...others.map(o => [o, first])]));
 function counted(text) {
   const out = new Map(); // number -> the words it goes with
   for (const part of String(text ?? '').split(/[;:()]|,(?!\d)|\.(?!\d)|\n/)) {
     const words = part.split(/[\s/–—-]+/).filter(Boolean);
     words.forEach((w, i) => {
-      const n = w.match(/\d+(?:[.,]\d+)*/)?.[0].replace(/,/g, '');
+      // Not the digit in a name ("EC2", "OAuth2").
+      const n = /^[^\p{L}]*\d/u.test(w) ? w.match(/\d+(?:[.,]\d+)*/)[0].replace(/,/g, '') : null;
       if (!n || /^(?:19|20)\d\d$/.test(n)) return;
       const near = [];
       const take = x => { const k = stem(norm(x)); if (k.length > 1 && !FILLER.has(norm(x)) && !/\d/.test(x) && !UP.test(x) && !DOWN.test(x)) near.push(k); };
@@ -139,8 +145,9 @@ function counted(text) {
 export function changedMeaning(line, source) {
   const text = String(line ?? ''), from = String(source ?? '');
   const out = [];
-  const no = (from.match(NOT) ?? text.match(NOT))?.[0];
-  if (NOT.test(from) !== NOT.test(text)) out.push({ kind: 'not', term: no });
+  for (const re of [NOT, NONE]) {
+    if (re.test(from) !== re.test(text)) out.push({ kind: 'not', term: (from.match(re) ?? text.match(re))[0] });
+  }
   if (HELPED.test(from) && !SHARED.test(text)) out.push({ kind: 'helped', term: from.match(HELPED)[0] });
   for (const re of UNSURE) if (re.test(from) && !re.test(text)) out.push({ kind: 'unsure', term: from.match(re)[0] });
   const was = counted(from);

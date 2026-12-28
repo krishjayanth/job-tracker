@@ -57,10 +57,11 @@ function readInWorker(kind, buffer, ms = READ_LIMIT_MS) {
       worker.terminate();
       resolve(value);
     };
-    const timer = setTimeout(() => finish(TIMED_OUT), ms);
-    worker.once('message', m => finish(m.failed ? null : m));
-    worker.once('error', () => finish(null));
-    worker.once('exit', () => finish(null));
+    let soFar = null; // the plain text, sent before looking for columns
+    const timer = setTimeout(() => finish(soFar ?? TIMED_OUT), ms);
+    worker.on('message', m => { if (m.more) soFar = { text: m.text }; else finish(m.failed ? soFar : m); });
+    worker.once('error', () => finish(soFar));
+    worker.once('exit', () => finish(soFar));
   });
 }
 

@@ -373,61 +373,74 @@ Copy every word exactly as it is in the resume: do not reword, correct, shorten,
 
 const looseAll = s => loose(s).replace(/\s+/g, ' ');
 
-// Whether every bullet sits where the resume has it: under the last title above it. The AI is
-// asked to copy, but a real bullet copied under another employer would pass a check for its
-// words alone, and end up on a resume as work done there. Each bullet also gets its own place
-// in the text, so one that's there once can't be used twice. Adds `spans` to each entry (and
-// to a section, for its own bullets): the lines of the text each bullet covers.
+// Whether every bullet sits where the resume has it: right under its own job's title lines. The
+// AI is asked to copy, but a real bullet copied under another employer would pass a check for
+// its words alone, and end up on a resume as work done there. So for each job: its bullets are
+// found in the text (each place used once), the lines just above the first of them have to name
+// the job and employer it was given, and nothing unclaimed that could be another job's title
+// may sit between them. Adds `spans` to each entry, and to a section for its own bullets: the
+// lines of the text each bullet covers.
+const WHEN_WHERE = /\b(?:jan\w*|feb\w*|mar(?:ch)?|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|spring|summer|fall|autumn|winter|present|current|now|to|remote|hybrid|\d+)\b/g;
 export function inPlace(sections, text) {
   const lines = layoutLines(text).map(l => ({ kind: l.kind, words: looseAll(l.text) }));
   let all = '';
   const lineAt = []; // for each letter of `all`, the line it's on
   lines.forEach((l, i) => { if (l.words) { all += `${l.words} `; while (lineAt.length < all.length) lineAt.push(i); } });
-  // Every place `words` is, whole, from `from` on.
-  function* places(words, from = 0) {
-    for (let at = all.indexOf(words, from); words && at >= 0; at = all.indexOf(words, at + 1)) {
+  function* places(words) {
+    for (let at = all.indexOf(words); words && at >= 0; at = all.indexOf(words, at + 1)) {
       if ((at === 0 || all[at - 1] === ' ') && all[at + words.length] === ' ') yield at;
     }
   }
-  const isTitle = at => !['bullet', 'cont'].includes(lines[lineAt[at]].kind);
-  const titleAt = (names, from) => {
-    for (const [name, other] of [names, [...names].reverse()]) {
-      for (const at of places(looseAll(name), from)) {
-        if (!isTitle(at)) continue;
-        // The employer can be written over the job title or under it.
-        const near = [...places(looseAll(other), from)].find(o => isTitle(o) && Math.abs(lineAt[o] - lineAt[at]) <= 2);
-        return { at: Math.min(at, near ?? at), last: Math.max(at, near ?? at) };
-      }
-    }
-    return null;
-  };
-  // Where each heading and title is, going down the page.
-  const holders = [];
+  const holders = sections.flatMap(s => [
+    { of: s, names: [s.title], bullets: s.items, own: true },
+    // Bullets the AI gave no title belong to the section itself.
+    ...s.entries.map(e => (e.title || e.subtitle ? { of: e, names: [e.title, e.subtitle].filter(Boolean), bullets: e.bullets } : { of: e, names: [s.title], bullets: e.bullets, own: true })),
+  ]);
+  // Each bullet's place: the next one down the page that isn't taken.
+  const taken = new Set(), claimed = new Set();
   let from = 0;
-  for (const s of sections) {
-    const at = titleAt([s.title, ''], from);
-    if (at === null) return false;
-    holders.push({ at: at.at, bullets: s.items, of: s });
-    from = at.last + 1;
-    for (const e of s.entries) {
-      const own = titleAt([e.title, e.subtitle], from);
-      if (own === null) { if (e.bullets.length) return false; continue; }
-      holders.push({ at: own.at, bullets: e.bullets, of: e });
-      from = own.last + 1;
-    }
-  }
-  const taken = new Set();
-  return holders.every((h, i) => {
-    const end = Math.min(...holders.slice(i + 1).map(x => x.at), all.length);
+  for (const h of holders) {
     h.of.spans = [];
-    return h.bullets.every(b => {
-      const words = looseAll(b);
-      const at = [...places(words, h.at)].find(x => x < end && !taken.has(x));
+    for (const b of h.bullets) {
+      // One long enough to have been cut short may end partway through a word.
+      const words = b.length >= 600 ? looseAll(b).replace(/ \S*$/, '') : looseAll(b);
+      const free = [...places(words)].filter(x => !taken.has(x));
+      const at = free.find(x => x >= from) ?? free[0];
       if (at === undefined) return false;
       taken.add(at);
-      h.of.spans.push([lineAt[at], lineAt[at + words.length - 1]]);
-      return true;
-    });
+      from = at + 1;
+      let last = lineAt[at + words.length - 1];
+      if (b.length >= 600) while (lines[last + 1]?.kind === 'cont') last++;
+      h.of.spans.push([lineAt[at], last]);
+      for (let l = lineAt[at]; l <= last; l++) claimed.add(l);
+    }
+  }
+  // The title lines over a line: what's between it and the bullets before, up to four of them.
+  const isTitle = l => !claimed.has(l) && lines[l].words && lines[l].kind !== 'bullet' && !(lines[l].kind === 'cont' && ownBullet(l));
+  const ownBullet = l => { let k = l; while (lines[k]?.kind === 'cont') k--; return lines[k]?.kind === 'bullet' && !claimed.has(k); };
+  const over = first => {
+    let l = first - 1;
+    while (l >= 0 && !claimed.has(l) && !isTitle(l)) l--; // a bullet the AI left out, or a blank line
+    const found = [];
+    for (; l >= 0 && found.length < 4 && (isTitle(l) || !lines[l].words); l--) if (isTitle(l)) found.unshift(lines[l].words);
+    return ` ${found.join(' ')} `;
+  };
+  const names = (block, name) => block.includes(` ${looseAll(name)} `);
+  const seen = []; // the title lines of the jobs so far
+  return holders.every(h => {
+    if (!h.of.spans.length) return true;
+    const start = Math.min(...h.of.spans.map(s => s[0])), end = Math.max(...h.of.spans.map(s => s[1]));
+    for (let l = start; l <= end; l++) if (isTitle(l)) return false;
+    const block = over(start);
+    if (h.own) return !block.trim() || names(block, h.names[0]);
+    const missing = h.names.filter(n => !names(block, n));
+    // A second job at the same place doesn't always repeat its name: it can come from the job
+    // above, but only when these lines name nobody else.
+    const rest = [...h.names.filter(n => !missing.includes(n)), h.of.location, h.of.tech, h.of.date].filter(Boolean)
+      .reduce((b, n) => b.replace(` ${looseAll(n)} `, ' '), block).replace(WHEN_WHERE, ' ').trim();
+    const ok = !missing.length || (missing.length < h.names.length && !rest && missing.every(n => seen.length && names(seen.at(-1), n)));
+    seen.push(missing.length ? `${block}${seen.at(-1) ?? ''}` : block);
+    return ok;
   });
 }
 
