@@ -92,6 +92,10 @@ const HANGUL = /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/;
 // One of the other fonts with just these letters in it.
 export const letterFont = (family, style, letters) => cutDown(fileOf(family, style), letters);
 
+// One shape for each letter, whatever is beside it: another shape for it (Greek capitals with an
+// accent have one) reads back as nothing.
+const PLAIN_SHAPES = { liga: false, clig: false, dlig: false, calt: false, kern: false };
+
 // The fonts in a new PDF. No joined letters ("ti" as one shape): some hiring software reads
 // those back wrong, and Word doesn't use them, so widths match.
 async function withFonts() {
@@ -100,7 +104,7 @@ async function withFonts() {
   pdf.registerFontkit(fontkit);
   const fonts = {};
   for (const [style, bytes] of Object.entries(await trimmedFonts())) {
-    fonts[style] = await pdf.embedFont(bytes, { subset: false, features: { liga: false, clig: false, dlig: false, kern: false } });
+    fonts[style] = await pdf.embedFont(bytes, { subset: false, features: PLAIN_SHAPES });
   }
   return { pdf, fonts };
 }
@@ -135,6 +139,7 @@ async function loadMeasurer(...docs) {
   const others = [...new Set(plain((JSON.stringify(docs) + headings.join(' ')).replace(/\\u[\da-f]{4}|\\[nrt"\\]/gi, ' ')))].filter(c => !basic.known.has(c.codePointAt(0)));
   const from = new Map(); // letter -> which of FAMILIES
   for (const c of others) {
+    if (/\p{Extended_Pictographic}|[\u200c\u200d\ufe0e\ufe0f]/u.test(c)) continue; // no font here has these: not worth loading them to look
     for (const family of HANGUL.test(c) ? ['kr'] : [CARLITO.find(([, re]) => re.test(c))[0], 'sc', 'kr']) {
       if ((await wholeFont(fileOf(family, 'regular'))).has.has(c.codePointAt(0))) { from.set(c, family); break; }
     }
@@ -160,10 +165,15 @@ const EVERYTHING = { has: () => true };
 // Text the font can draw: odd spaces and dashes made plain, accents joined to their letters,
 // marks with no shape of their own taken out. What it lacks is left out of the PDF (and told,
 // see readBack).
-const HIDDEN = /[\p{Cf}\p{Cc}\ufe0e\ufe0f]/gu;
+const HIDDEN = /(?![\u200c\u200d])[\p{Cf}\p{Cc}]/gu;
+// These say how the letters beside them join (Persian, emoji): Word uses them, a PDF can't.
+const JOINERS = /[\u200c\u200d\ufe0e\ufe0f]/g;
+// Bullets from other fonts, and letters that have a double Noto draws with the same shape.
+const BULLETS = /[\uf0b7\uf0a7\uf0d8\u2219\u2023\u2043]/g, RADICALS = /[\u2f00-\u2fdf]/g;
 const TIDY = { ' ': ' ', ' ': ' ', ' ': ' ', '‑': '-', '‐': '-', '−': '-', '­': '' };
-const plain = text => [...String(text ?? '')].map(c => TIDY[c] ?? c).join('').normalize('NFC').replace(/\s/g, ' ').replace(HIDDEN, '');
-const drawable = (text, known) => [...plain(text)].filter(c => known.has(c.codePointAt(0))).join('');
+const plain = text => [...String(text ?? '')].map(c => TIDY[c] ?? c).join('').normalize('NFC').replace(/\s/g, ' ').replace(HIDDEN, '')
+  .replace(BULLETS, '•').replace(RADICALS, c => c.normalize('NFKC')).replace(/\u301c/g, '\uff5e');
+const drawable = (text, known) => (known === EVERYTHING ? plain(text) : [...plain(text).replace(JOINERS, '')].filter(c => known.has(c.codePointAt(0))).join(''));
 
 // ---- from the resume to rows -------------------------------------------------------------
 // "Cut calls by 40% ..." with its bold phrases as runs of one style each.
@@ -418,7 +428,7 @@ export async function writePdf(doc, spacing) {
   const lettersOf = family => [...m.from].filter(([, f]) => f === family).map(([c]) => c).join('');
   const [{ rgb, PDFName, PDFString }, { pdf, fonts }] = await Promise.all([import('pdf-lib'), withFonts()]);
   for (const family of FAMILIES.filter(lettersOf)) {
-    for (const style of OTHERS[family] ? ['regular', 'bold'] : ['regular', 'bold', 'italic']) fonts[`${family}:${style}`] = await pdf.embedFont(await letterFont(family, style, lettersOf(family)), { subset: false });
+    for (const style of OTHERS[family] ? ['regular', 'bold'] : ['regular', 'bold', 'italic']) fonts[`${family}:${style}`] = await pdf.embedFont(await letterFont(family, style, lettersOf(family)), { subset: false, features: PLAIN_SHAPES });
   }
   const fontOf = (family, style) => (family ? fonts[`${family}:${style}`] ?? fonts[`${family}:regular`] : fonts[style]);
   const plan = layout(doc, spacingAt(spacing), m);
@@ -544,7 +554,8 @@ export async function writeDocx(doc, spacing) {
 // ---- reading the finished files back ---------------------------------------------------------
 // What's checked is what will be sent, not the plan for it: the PDF is opened again and
 // measured, and the Word file's words are compared with the PDF's.
-const squash = s => plain(s).replace(/[\s•|]+/g, '').toUpperCase().toLowerCase();
+// (A Greek s at the end of a word has a letter of its own, which depends on what follows.)
+const squash = s => plain(s).replace(JOINERS, '').replace(/[\s•|]+/g, '').toUpperCase().toLowerCase().replace(/ς/g, 'σ');
 
 // Everything on the page with what to call it, as it was before any font had a say.
 function* fieldsOf(doc) {
@@ -602,6 +613,6 @@ export async function readBack(doc, pdfBytes, docxBytes) {
     // Compared with the words as they were written, not as the font could show them.
     readable: [doc.name, ...doc.sections.filter(hasContent).map(s => s.title), ...bullets.map(b => b.text)].every(t => all.includes(squash(t))), sameWords,
     // Letters the PDF has no shape for, and where: [{ where, letters }].
-    lost: [...fieldsOf(doc)].map(([where, t]) => ({ where, letters: [...new Set(plain(t))].filter(c => !m.known.has(c.codePointAt(0))).join('') })).filter(x => x.letters),
+    lost: [...fieldsOf(doc)].map(([where, t]) => ({ where, letters: [...new Set(plain(t).replace(JOINERS, ''))].filter(c => !m.known.has(c.codePointAt(0))).join('') })).filter(x => x.letters),
   };
 }

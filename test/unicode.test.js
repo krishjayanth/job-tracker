@@ -27,6 +27,8 @@ const SCRIPTS = {
   Japanese: resume({ name: '山田 太郎', title: '職務経歴', lines: ['東京オフィスで「検索」機能を開発し、利用者を1,200人に増やしました。'], skills: ['日本語', 'カタカナ'] }),
   Korean: resume({ name: '김민준', title: '경력', lines: ['서울에서 Redis 캐시로 API 호출을 40% 줄였습니다'], skills: ['한국어'] }),
   'Greek and Cyrillic': resume({ name: 'Ελένη Παππά', title: 'Опыт работы', lines: ['Сократила время загрузки на 45% в Αθήνα'], skills: ['Русский', 'Ελληνικά'] }),
+  Greek: resume({ name: 'Γιώργος Παπαδόπουλος', title: 'Επαγγελματική εμπειρία και σπουδές', lines: ['Βοήθησα 300 πελάτες', 'ΕΡΓΑΣΊΑ στην Αθήνα', 'Έργο για φοιτητές'], skills: ['Ελληνικά'] }),
+  'text copied from other files': resume({ lines: ['\uf0b7 Ran a course for 10〜20人、5～6件 at ⼀ time', '‣ Wrote ﬁve ofﬁce guides — “quickly”'] }),
   accents: resume({ name: 'Zoë Nguyễn-Łukasz', title: 'Expérience', lines: ['Déployé à São Paulo, İstanbul & Gdańsk', 'Cafe\u0301 app for 300 people'], skills: ['Français', 'Tiếng Việt'] }),
 };
 for (const [script, doc] of Object.entries(SCRIPTS)) {
@@ -44,6 +46,13 @@ test('letters no font here has fail the checks and are named, and the Word file 
   assert.deepEqual([checks.letters.status, checks.readable.status, checks.word.status], ['fail', 'fail', 'fail']);
   assert.match(checks.letters.note, /"سارة" in your name/);
   assert.ok(word.includes('سارة Example') && word.includes('🚀') && word.includes('العربية'));
+});
+
+test('the Word file keeps what joins letters, and the PDF is not failed for it', async () => {
+  const persian = 'می\u200cخواهم';
+  assert.ok((await files(resume({ lines: [persian] }))).word.includes(persian));
+  const { found } = await files(resume({ lines: ['Fast\ufe0f and te\u200cst'] }));
+  assert.deepEqual([found.lost, found.readable, found.sameWords], [[], true, true]);
 });
 
 test('the check compares with what was written, not what the font kept', async () => {
