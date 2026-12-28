@@ -119,7 +119,7 @@ defines (functions called later can use anything). D3 is served from `node_modul
 - User-facing text (UI, error messages returned by the API, release notes) is plain, non-technical wording.
   Commit subjects follow the same style ("Let the owner re-scan one account from its problem report").
 - Comments explain *why* in full sentences; match that density.
-- `.impeccable/config.json` records accepted design-checker exceptions (Geist font, the landing-page shimmer).
+- `.impeccable/config.json` records accepted design-checker exceptions (such as the Geist font).
   The landing page (`public-site/`) uses Space Grotesk like the dashboard (Geist Mono for code), and ports 21st.dev
   components to plain JS/CSS in `site.js`/`site.css` (no React there). Its product shot is captured from
   `npm run demo`. The dashboard's look is `public/ios.css`, loaded over `styles.css`:
