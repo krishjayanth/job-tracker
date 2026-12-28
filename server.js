@@ -191,7 +191,8 @@ app.get('/cal/:file', async (req, res) => {
 // --- everything below requires sign-in -----------------------------------------
 app.use(requireLogin);
 // Resumes, facts and reviews are never kept by a browser or anything on the way to it, so the
-// next person at a shared computer can't find them.
+// next person at a shared computer can't find them. (A version's own PDF may be, but only
+// shows after asking the server again.)
 app.use(['/api/resume', '/api/tailored', '/api/facts', '/api/insights'], (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
@@ -899,6 +900,9 @@ app.post('/api/resume/:id/latex', async (req, res) => {
       }
     }
   }
+  // The AI can take a minute: this yes may have been taken back meanwhile.
+  const still = latexBlocked(user);
+  if (still) return res.status(still.status).json(still.body);
   const latex = resumeToLatex(resume);
   const pdf = await compileOrError(latex);
   if (pdf.error) return res.status(502).json({ error: pdf.error });

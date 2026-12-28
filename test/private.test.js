@@ -1,8 +1,8 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { inventoryOf, writeTailored } from '../src/tailor.js';
-import { clientFor, structureResume, checkApplicationFit } from '../src/ai.js';
-import { scrub, withoutContact } from '../src/insights.js';
+import { clientFor, structureResume, checkApplicationFit, reviewInput } from '../src/ai.js';
+import { scrub, personOf, withoutContact } from '../src/insights.js';
 import { initStorage } from '../src/store.js';
 
 before(() => initStorage({ inMemory: true }));
@@ -63,11 +63,44 @@ test('no request holds a name or a way to reach someone, whichever field it was 
 });
 
 test('ordinary words and figures are left alone', () => {
-  for (const line of ['Led 12 Data Drive events for 1,200 people', 'Built with Node.js and ASP.NET from 2024 – 2026', 'Moved 1000000 rows in 40 minutes', 'Raised $1,250,000 in 2025', 'Ran 3 user tests a week']) {
-    assert.equal(scrub(line, { name: 'Sam Example', contact: [{ text: 'Springfield, Illinois' }, { text: 'samexample.dev' }] }), line);
+  const person = personOf('Sam Example | Full-Stack Developer | React | Node.js | ASP.NET\nTexas A&M | 2022 - 2026 | samexample.dev\nExperience\n• Built things');
+  for (const line of ['Led 12 Data Drive events for 1,200 people', 'Built with Node.js and ASP.NET from 2024 – 2026', 'Moved 1000000 rows in 40 minutes', 'Raised $1,250,000 in 2025',
+    'Ran 3 user tests a week', 'Software Intern 2022 - 2026', 'Ray Tracer | C++17 2022 - 2023', 'Ray Tracer C++20 (2024 - 2025)', "2024 Mount St. Mary's University",
+    'June 2025 Wall Street Prep, Financial Modeling', 'Scored +12 points over 3 weeks', 'Example-driven docs for Samsung']) {
+    assert.equal(scrub(line, person), line);
   }
   assert.equal(scrub('Post it to 7 West Oak Street, Apt 4'), 'Post it to [address]');
-  assert.match(withoutContact('Sam Example\nsamexample.dev | sam@example.com\nExperience\n• Wrote samexample.dev'), /• Wrote \[contact\]/);
+});
+
+test('however the top of the resume is laid out, its details are taken out further down', () => {
+  const rest = '\nEXPERIENCE\nHarbor Labs\n• Wrote posts on samexample.dev\n• Ran the help line on 5555550100\n• Made the Sam Example Portfolio';
+  for (const top of [
+    'Sam Example | sam@example.com | samexample.dev | 555-555-0100',
+    'Sam Example | Software Engineer\nsam@example.com, 555-555-0100, samexample.dev',
+    'Sam Q. Example\nsam@example.com 555-555-0100 samexample.dev',
+    'SAM EXAMPLE\n42 Harbor View Drive\nsamexample.dev\n(555) 555-0100',
+    'Sam Example\nPortfolio: https://samexample.dev/ · +1 555 555 0100',
+  ]) {
+    const sent = withoutContact(top + rest);
+    assert.doesNotMatch(sent, /Sam|samexample|Harbor View|0100/i, top);
+    assert.match(sent, /Wrote posts on \[contact\]\n• Ran the help line on \[(contact|phone)\]\n• Made the \[Name\] Portfolio/, top);
+  }
+});
+
+test('a resume named after its owner is not sent by that name', () => {
+  const sent = reviewInput({
+    resumeText: TEXT, versionName: 'Sam Example Resume 2026', apps: [{ role: 'Intern', outcome: 'pending', version: 'Sam Example Resume 2026' }],
+    insights: { total: 1, counted: 0, forward: 0, interviews: 0, mainKinds: [], byVersion: [{ name: 'Sam Example Resume 2026', total: 1, counted: 0, forward: 0, interviews: 0 }], byFunction: [], byLevel: [] },
+  });
+  assert.doesNotMatch(JSON.stringify(sent), SECRET);
+  assert.equal(sent.currentVersion, '[Name] Resume 2026');
+});
+
+test('taking details out stays quick on a long, odd resume', () => {
+  const odd = [`${'a.io|'.repeat(400)}`, ...Array(300).fill('Ab '.repeat(40) + '+1 2 3 4 5 6 '.repeat(5))].join('\n').slice(0, 40_000);
+  const start = performance.now();
+  withoutContact(odd);
+  assert.ok(performance.now() - start < 3000);
 });
 
 test('nothing more is sent once someone takes back their yes', async () => {
@@ -93,6 +126,15 @@ test('a passing problem is tried once more, and a refusal is not', async () => {
   const busy = stand(failing(429), { sections: [] });
   await structureResume(TEXT, { client: await clientFor(() => true, busy, { waitMs: 1 }) });
   assert.equal(busy.sent.length, 2);
+  // A wait OpenAI asks for is waited out, but not a long one.
+  const asks = s => Object.assign(failing(429), { headers: new Headers({ 'retry-after': s }) });
+  const soon = stand(asks('0.05'), { sections: [] });
+  const start = performance.now();
+  await structureResume(TEXT, { client: await clientFor(() => true, soon, { waitMs: 1 }) });
+  assert.ok(performance.now() - start >= 45);
+  const long = stand(asks('60'), { sections: [] });
+  await assert.rejects(structureResume(TEXT, { client: await clientFor(() => true, long, { waitMs: 1 }) }), /busy/);
+  assert.equal(long.sent.length, 1);
   const refused = stand(failing(400), { sections: [] });
   await assert.rejects(structureResume(TEXT, { client: await clientFor(() => true, refused, { waitMs: 1 }) }));
   assert.equal(refused.sent.length, 1);

@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import { getKv, setKv } from './store.js';
 import { recordError } from './errors.js';
-import { withoutContact, MIN_GROUP } from './insights.js';
+import { withoutContact, personOf, scrub, MIN_GROUP } from './insights.js';
 import { unsupported, evidenceAt, hasTerm, PLACEHOLDER } from './claims.js';
 
 export const AI_KEY = process.env.OPENAI_API_KEY || '';
@@ -54,8 +54,11 @@ export async function clientFor(allowed, given, { waitMs = 800 } = {}) {
         return await c.chat.completions.create(request, { maxRetries: 0 });
       } catch (err) {
         const passing = err.status === undefined || [408, 409, 429].includes(err.status) || err.status >= 500;
-        if (tries > 1 || !passing) throw err;
-        await new Promise(r => setTimeout(r, waitMs));
+        // As long as OpenAI asks for, if that's soon enough to be worth waiting.
+        const header = name => Number(err.headers?.get?.(name) ?? err.headers?.[name]) || 0;
+        const asked = header('retry-after-ms') || header('retry-after') * 1000;
+        if (tries > 1 || !passing || asked > 30_000) throw err;
+        await new Promise(r => setTimeout(r, asked || waitMs));
       }
     }
   };
@@ -280,16 +283,19 @@ export function reviewInput({ resumeText, versionName, insights, apps }) {
     applications: g.total, finished: g.counted, movedForward: g.forward, reachedInterview: g.interviews,
     ...(g.counted < MIN_GROUP && { tooFewToCompare: true }),
   });
+  // People name their resumes after themselves.
+  const person = personOf(resumeText);
+  const called = name => scrub(name, person);
   return {
-    currentVersion: versionName,
+    currentVersion: called(versionName),
     resume: withoutContact(resumeText),
     overall: { applications: insights.total, finished: insights.counted, movedForward: insights.forward, reachedInterview: insights.interviews },
     mainKindsOfRole: insights.mainKinds,
-    byVersion: insights.byVersion.map(g => ({ version: g.name, ...rate(g) })),
+    byVersion: insights.byVersion.map(g => ({ version: called(g.name), ...rate(g) })),
     byKindOfRole: insights.byFunction.filter(g => g.counted).map(g => ({ kind: g.key, ...rate(g) })),
     byLevel: insights.byLevel.filter(g => g.counted).map(g => ({ level: g.key, ...rate(g) })),
     // The most recent applications: title, how it went, and which version was sent.
-    applications: apps.slice(0, 60).map(({ role, outcome, version }) => ({ role, outcome, version })),
+    applications: apps.slice(0, 60).map(({ role, outcome, version }) => ({ role, outcome, version: called(version) })),
     jobDescriptions: apps.filter(a => a.posting).slice(0, MAX_POSTINGS)
       .map(a => ({ role: a.role, outcome: a.outcome, text: clip(a.posting, POSTING_CHARS) })),
   };
