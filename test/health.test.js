@@ -21,7 +21,7 @@ test('an answer is reused for a while, then asked for again', async () => {
 
 test('a database that never answers counts as not ready, and is only asked once', async () => {
   let asked = 0;
-  const ready = readiness(() => { asked++; return new Promise(() => {}); }, { waitMs: 20 });
+  const ready = readiness(() => { asked++; return new Promise(() => {}); }, { waitMs: 20, giveUpMs: 1000 }); // the default would hold the suite open for 30 seconds
   assert.deepEqual(await Promise.all([ready(), ready()]), [false, false]);
   assert.equal(await ready(), false);
   assert.equal(asked, 1);
