@@ -72,10 +72,13 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
   }
   // Facts about the person rather than any one thing get a short section at the end, so they
   // have somewhere to go that doesn't credit them to an employer.
-  const general = numbered.filter(f => !f.about.trim());
+  // Who may apply (a visa, a GPA) is for comparing with the job, and only printed when asked.
+  const general = numbered.filter(f => !f.about.trim() && (f.always || !PERSONAL.test(f.text)));
   if (general.length) {
     const entry = { id: id('e'), title: '', right: '', subtitle: '', subright: '', tech: '', bullets: [], fromFacts: true };
-    out.push({ id: id('s'), title: 'Additional', kind: 'list', skills: [], entries: [entry] });
+    const there = out.find(s => /^(additional|other)\b/i.test(s.title.trim()) && ['entries', 'list'].includes(s.kind));
+    if (there) there.entries.push(entry);
+    else out.push({ id: id('s'), title: 'Additional', kind: 'list', skills: [], entries: [entry] });
     for (const f of general) f.entry = entry.id;
   }
   return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text };
@@ -411,17 +414,44 @@ function checkEligibility(asked, inv, posting) {
 }
 
 // ---- facts that are always used --------------------------------------------------------------
-// Whether a line really tells a fact it rests on. One that went back to the person's own words
-// keeps the list of what it was made from, but only tells what those words say.
-const tells = (b, ref) => b.sources.some(s => s.id === ref && (!['same', 'heldback'].includes(b.state) || loose(b.text).includes(loose(s.text))));
+const PERSONAL = /\b(visa|citizen\w*|clearance|sponsor\w*|authori[sz]\w* to work|work authori[sz]ation|permanent resident|green card|gpa|relocat\w+|graduat\w+|class of)\b/i;
+const OURS = /\b(teams?|teammates?|group|together|collaborat\w*|partner\w*|co-?(?:led|wrote|built|founded|authored|created|developed|designed|ran|organi[sz]ed))\b/i;
+const labelled = f => { const text = String(f.text).replace(/\s+/g, ' ').trim().replace(/\.$/, ''); return f.who === 'team' && !OURS.test(text) ? `${text} (team result)` : text; };
+
+// Only a graduation date and nothing else: it belongs beside the school, not in a bullet, and
+// dateConflicts asks when the two disagree.
+const JUST_A_DATE = /\b(?:i|am|i'm|will|be|expected|expecting|to|in|on|by|at|from|my|the|is|a|graduat\w+|degree|class of|date|around)\b/gi;
+const justADate = f => /graduat|class of/i.test(f.text) && WHEN_ONCE.test(f.text) && !loose(f.text.replace(WHEN, ' ').replace(JUST_A_DATE, ' '));
+
+// Whether a line tells a fact. Resting on it isn't enough: the AI may have used only part of
+// what a line was made from. Every figure has to be there, and enough of its words.
+const gist = text => new Set(loose(text).split(' ').filter(w => w.length > 3 && !/\d/.test(w)).map(w => w.replace(/(?:ing|ed|es|s|e)$/, '')));
+function tells(b, f) {
+  if (loose(b.text) === loose(f.text) && (f.who !== 'team' || b.sources.some(s => !s.fact && loose(s.text) === loose(f.text)))) return true;
+  if (!b.sources.some(s => s.id === f.ref)) return false;
+  if (f.who === 'team' && !TEAMWORK.test(b.text)) return false;
+  const figures = f.text.match(/\d[\d,.]*\d|\d/g) ?? [];
+  if (!figures.every(n => b.text.replace(/,/g, '').includes(n.replace(/,/g, '')))) return false;
+  const words = [...gist(f.text)], said = gist(b.text);
+  return words.filter(w => said.has(w)).length >= words.length * (figures.length ? 0.3 : 0.5);
+}
+
+// A team's result printed as the person wrote it says it's one, always used or not.
+function labelTeams(doc) {
+  for (const b of doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets))) {
+    const f = b.sources.length && b.sources.every(s => s.fact) && b.sources.find(s => s.who === 'team' && loose(s.text) === loose(b.text));
+    if (f) { b.text = labelled(f); if (b.was != null) b.was = b.text; }
+  }
+}
 
 // "Always use" is a promise, so it isn't left to the AI: a fact it passed over, or that was lost
 // when a line went back to the person's own words, goes in as they wrote it, under what it's
-// about. A team's result says it's one.
+// about.
+const promised = inv => inv.facts.filter(f => f.always && !(justADate(f) && inv.sections.some(isEducation)));
 function putInAlways(checked, inv) {
   let n = 0;
-  for (const f of inv.facts.filter(x => x.always && x.entry)) {
-    if (checked.doc.sections.some(s => s.entries?.some(e => e.bullets.some(b => tells(b, f.ref))))) continue;
+  for (const f of promised(inv)) {
+    if (!f.entry || checked.doc.sections.some(s => s.entries?.some(e => e.bullets.some(b => tells(b, f))))) continue;
     const from = inv.sections.find(s => s.entries.some(e => e.id === f.entry));
     const section = checked.doc.sections.find(s => s.id === from.id);
     let entry = section.entries.find(e => e.id === f.entry);
@@ -432,7 +462,7 @@ function putInAlways(checked, inv) {
       entry = { ...from.entries[at], bullets: [] };
       section.entries.splice(section.entries.filter(e => before.has(e.id)).length, 0, entry);
     }
-    const text = f.who === 'team' && !TEAMWORK.test(f.text) ? `${tidyLine(f.text)} (team result)` : tidyLine(f.text);
+    const text = labelled(f);
     entry.bullets.push({ id: `a${++n}`, text, was: null, sources: [{ id: f.ref, text: f.text, who: f.who, fact: true }], bold: boldFor(text), priority: 5, state: 'new', why: '' });
   }
 }
@@ -442,6 +472,7 @@ function putInAlways(checked, inv) {
 // picks one, and least of all the one that would suit the job.
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|spring|summer|fall|autumn|winter)';
 const WHEN = new RegExp(`\\b${MONTH}\\.?\\s+20\\d\\d\\b|\\b20\\d\\d\\b`, 'gi');
+const WHEN_ONCE = new RegExp(WHEN.source, 'i'); // to test with: a global one remembers where it was
 
 export function dateConflicts(doc, facts) {
   const schools = doc.sections.filter(isEducation).flatMap(s => s.entries);
@@ -558,9 +589,13 @@ function settle(doc) {
 }
 
 export async function finish(checked, inv, { pages = 1 } = {}) {
+  labelTeams(checked.doc);
   putInAlways(checked, inv);
-  const always = inv.facts.filter(f => f.always);
-  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare: checked.spare, needed: b => always.some(f => tells(b, f.ref)) });
+  const always = promised(inv);
+  // Nothing that's now on the page can come back to fill it a second time.
+  const said = new Set(checked.doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets.map(b => loose(b.text)))));
+  const spare = checked.spare.map(c => ({ ...c, bullets: c.bullets.filter(b => !said.has(loose(b.text))) })).filter((c, i) => c.bullets.length || !checked.spare[i].bullets.length);
+  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare, needed: b => always.some(f => tells(b, f)) });
   return {
     doc: settle(fitted.doc),
     cut: fitted.cut.map(c => ({ ...c, entry: (({ fromFacts, ...e }) => e)(c.entry), bullets: c.bullets.map(({ context, ...b }) => b) })),
@@ -568,7 +603,7 @@ export async function finish(checked, inv, { pages = 1 } = {}) {
     spacing: fitted.spacing, pages: fitted.pages,
     requirements: checked.requirements, eligibility: checked.eligibility, summary: checked.summary, proofread: checked.proofread,
     keep: [...inv.keep].map(id => ({ id, name: entryName(entriesOf(inv).find(x => x.e.id === id).e) })),
-    always: inv.facts.filter(f => f.always).map(({ ref, text }) => ({ ref, text })),
+    always: always.map(({ ref, text, who }) => ({ ref, text, who })),
     conflicts: dateConflicts(fitted.doc, inv.facts),
   };
 }
@@ -596,9 +631,9 @@ export function checklist(record, found) {
   const edited = everyLine.filter(b => b.state === 'edited').length;
   const tooBold = everyLine.filter(b => b.bold.join('').length > b.text.length * 0.45);
   const gone = record.keep.filter(k => !doc.sections.some(s => s.entries.some(e => e.id === k.id)));
-  const unused = record.always.filter(f => !everyLine.some(b => tells(b, f.ref)));
+  const unused = record.always.filter(f => !everyLine.some(b => tells(b, f)));
   // Nothing left that nuj may cut by itself.
-  const allPromised = everyLine.every(b => record.always.some(f => tells(b, f.ref)) || record.keep.some(k => doc.sections.some(s => s.entries.some(e => e.id === k.id && e.bullets.includes(b)))));
+  const allPromised = everyLine.every(b => record.always.some(f => tells(b, f)) || record.keep.some(k => doc.sections.some(s => s.entries.some(e => e.id === k.id && e.bullets.includes(b)))));
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const check = (id, label, pass, note = '') => ({ id, label, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail', note });
   const full = found.reach >= 0.85;
@@ -616,7 +651,7 @@ export function checklist(record, found) {
     check('bold', 'Only key figures are bold', !tooBold.length),
     ...(skills.length ? [check('skills', 'Each skills line fits on one line', found.skillsOneLine)] : []),
     ...(record.keep.length ? [check('keep', 'Everything you always keep is there', !gone.length, gone.map(k => k.name).join(', '))] : []),
-    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back from Left out, or turn off Always use in My facts.` : '')] : []),
+    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back if it's under Left out, or tailor again. To leave it off, turn off Always use in My facts.` : '')] : []),
     check('tidy', 'Nothing overlaps or runs off the page', found.tidy),
     check('readable', 'Hiring software can read every line', found.readable),
     check('word', 'The Word file says the same as the PDF', found.sameWords),

@@ -112,5 +112,59 @@ test('when even those do not fit, it says what to do about it', async () => {
   await applyEdit(record, { op: 'remove', id });
   const after = (await buildFiles(record)).checks.find(c => c.id === 'always');
   assert.equal(after.status, 'fail');
-  assert.match(after.note, /Put it back from Left out/);
+  assert.match(after.note, /Put it back/);
+});
+
+const LABS = '• Fixed 12 bugs reported by users';
+test('resting on a fact is not telling it, and nothing is said twice', async () => {
+  // The AI cites the fact but leaves it out of the line.
+  const cited = await made([fact('m', 'Harbor Labs', 'The cache serves 300 requests a minute')], inv => {
+    const e = entry(inv, 'Harbor Labs');
+    return [{ id: e.id, bullets: [as([e.bullets[0].id, 'f1'], 'Reduced API calls by 40% using a Redis cache')] }];
+  });
+  assert.ok(cited.lines('Harbor Labs').includes('The cache serves 300 requests a minute'));
+  // A line that does tell it in other words is enough.
+  const told = await made([fact('m', 'Data Club', 'Reviewed 90+ pull requests')], inv => [{ id: entry(inv, 'Data Club').id, bullets: [as(['f1'], 'Kept quality high through 90+ pull request reviews')] }]);
+  assert.equal(told.lines('Data Club').filter(t => /90\+/.test(t)).length, 1);
+  // Already on the resume in the same words, or written down twice.
+  const twice = await made([fact('d', 'Harbor Labs', LABS.slice(2)), fact('x', '', 'Speaks three languages'), fact('y', '', 'Speaks three languages')], labsOnly);
+  assert.equal(twice.lines('Harbor Labs').filter(t => t === LABS.slice(2)).length, 1);
+  assert.deepEqual(twice.lines('Additional'), ['Speaks three languages']);
+  assert.equal(twice.check('always').status, 'pass');
+});
+
+test("a team's result says so however it got onto the page, and a long fact is never cut off", async () => {
+  const facts = [fact('t', 'Data Club', 'The assistant answers in 2.9 seconds on average', { who: 'team' }), fact('w', 'Data Club', 'Cut page load time by 45% with Redis', { who: 'team' })];
+  const { lines } = await made(facts, inv => [{ id: entry(inv, 'Data Club').id, bullets: [as(['f1'], 'Built an assistant that answers in 2.9 seconds')] }]);
+  assert.deepEqual(lines('Data Club').filter(t => /2\.9|45%/.test(t)), ['The assistant answers in 2.9 seconds on average (team result)', 'Cut page load time by 45% with Redis (team result)']);
+  const long = `${'Improved the pipeline and its many steps, '.repeat(11)}and finished it`;
+  assert.ok((await made([fact('l', 'Data Club', long)], labsOnly)).lines('Data Club').includes(long));
+});
+
+test('a graduation date goes beside the school, never as a second date', async () => {
+  const text = `${TEXT}\n\nEDUCATION\nLakeside University Springfield, Illinois\nBachelor of Science May 2026`;
+  const build = async f => {
+    const inv = inventoryOf({ text, facts: [f] });
+    const r = { ...await finish(checkTailored(answer(labsOnly(inv)), inv, POSTING), inv), pagesWanted: 1 };
+    const words = () => JSON.stringify(r.doc.sections.map(s => s.entries.map(({ title, right, subtitle, subright, bullets }) => [title, right, subtitle, subright, bullets.map(b => b.text)])));
+    return { r, words };
+  };
+  const plain = await build(fact('g', '', 'Graduating in December 2026'));
+  assert.ok(!plain.words().includes('December 2026'));
+  assert.equal(plain.r.conflicts.length, 1);
+  // One that says more is used, with the date that was chosen.
+  const more = await build(fact('g', 'Lakeside University', 'Graduating with highest honors in December 2026'));
+  assert.ok(more.words().includes('highest honors in December 2026'));
+  await applyEdit(more.r, { op: 'date', value: 'May 2026' });
+  assert.ok(more.words().includes('highest honors in May 2026') && !more.words().includes('December'));
+});
+
+test('who may apply is compared with the job, and only printed when it is always used', () => {
+  const visa = extra => inventoryOf({ text: TEXT, facts: [fact('v', '', 'Needs visa sponsorship from 2027', extra)] });
+  assert.equal(visa({ always: false }).facts[0].entry, null);
+  assert.ok(!visa({ always: false }).sections.some(s => s.title === 'Additional'));
+  assert.ok(visa({}).facts[0].entry);
+  // A resume with an Additional section of its own keeps the one.
+  const own = inventoryOf({ text: `${TEXT}\n\nADDITIONAL\n• Plays chess`, sections: [{ title: 'Additional', kind: 'list', entries: [], skills: [], items: ['Plays chess'] }], facts: [fact('s', '', 'Speaks three languages')] });
+  assert.equal(own.sections.filter(s => s.title === 'Additional').length, 1);
 });
