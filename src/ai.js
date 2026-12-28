@@ -380,9 +380,19 @@ const looseAll = s => loose(s).replace(/\s+/g, ' ');
 // the job and employer it was given, and nothing unclaimed that could be another job's title
 // may sit between them. Adds `spans` to each entry, and to a section for its own bullets: the
 // lines of the text each bullet covers.
+// Lines that are never a job's title: page numbers and the name at the top of page two, a label
+// ("Technologies: …", "Key achievements:"), a web or email address, or a whole sentence.
+const YEAR = /\b(?:19|20)\d\d\b|\bpresent\b/i;
+const LABEL = /:\s*$|^\W*(?:tech\w*|tools|stack|skills|environment|key|selected|highlights?|achievements?|responsibilit\w+|duties|languages)\b[\w &/]{0,24}:/i;
+const notTitle = (line, name) => {
+  const words = line.trim().split(/\s+/);
+  return /^\W*(?:page\s*)?\d{1,2}(?:\s*(?:of|\/)\s*\d{1,2})?\W*$/i.test(line) || (name && loose(line).includes(loose(name))) || LABEL.test(line)
+    || /@|https?:|www\.|\w\.\w+\/\w/.test(line) || (!YEAR.test(line) && (words.length >= 10 || (words.length >= 6 && /[.!]\s*$/.test(line))));
+};
 const WHEN_WHERE = /\b(?:jan\w*|feb\w*|mar(?:ch)?|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|spring|summer|fall|autumn|winter|present|current|now|to|remote|hybrid|\d+)\b/g;
 export function inPlace(sections, text) {
-  const lines = layoutLines(text).map(l => ({ kind: l.kind, words: looseAll(l.text) }));
+  const name = layoutLines(text).find(l => l.kind === 'name')?.text ?? '';
+  const lines = layoutLines(text).map(l => ({ kind: l.kind, words: looseAll(l.text), aside: notTitle(l.text, name), year: YEAR.test(l.text) }));
   let all = '';
   const lineAt = []; // for each letter of `all`, the line it's on
   lines.forEach((l, i) => { if (l.words) { all += `${l.words} `; while (lineAt.length < all.length) lineAt.push(i); } });
@@ -405,7 +415,9 @@ export function inPlace(sections, text) {
       // One long enough to have been cut short may end partway through a word.
       const words = b.length >= 600 ? looseAll(b).replace(/ \S*$/, '') : looseAll(b);
       const free = [...places(words)].filter(x => !taken.has(x));
-      const at = free.find(x => x >= from) ?? free[0];
+      // Best the start of a line: the same words can also be part of another one.
+      const starts = free.filter(x => x === 0 || lineAt[x - 1] !== lineAt[x]);
+      const at = starts.find(x => x >= from) ?? starts[0] ?? free.find(x => x >= from) ?? free[0];
       if (at === undefined) return false;
       taken.add(at);
       from = at + 1;
@@ -422,22 +434,31 @@ export function inPlace(sections, text) {
     let l = first - 1;
     while (l >= 0 && !claimed.has(l) && !isTitle(l)) l--; // a bullet the AI left out, or a blank line
     const found = [];
-    for (; l >= 0 && found.length < 4 && (isTitle(l) || !lines[l].words); l--) if (isTitle(l)) found.unshift(lines[l].words);
-    return ` ${found.join(' ')} `;
+    for (let titles = 0; l >= 0 && titles < 4 && (isTitle(l) || !lines[l].words); l--) {
+      if (!isTitle(l)) continue;
+      found.unshift(lines[l]);
+      if (!lines[l].aside) titles++;
+    }
+    return found;
   };
   const names = (block, name) => block.includes(` ${looseAll(name)} `);
   const seen = []; // the title lines of the jobs so far
   return holders.every(h => {
     if (!h.of.spans.length) return true;
     const start = Math.min(...h.of.spans.map(s => s[0])), end = Math.max(...h.of.spans.map(s => s[1]));
-    for (let l = start; l <= end; l++) if (isTitle(l)) return false;
-    const block = over(start);
+    for (let l = start; l <= end; l++) if (isTitle(l) && !lines[l].aside) return false;
+    const above = over(start);
+    const block = ` ${above.map(l => l.words).join(' ')} `;
     if (h.own) return !block.trim() || names(block, h.names[0]);
     const missing = h.names.filter(n => !names(block, n));
     // A second job at the same place doesn't always repeat its name: it can come from the job
     // above, but only when these lines name nobody else.
     const rest = [...h.names.filter(n => !missing.includes(n)), h.of.location, h.of.tech, h.of.date].filter(Boolean)
-      .reduce((b, n) => b.replace(` ${looseAll(n)} `, ' '), block).replace(WHEN_WHERE, ' ').trim();
+      .reduce((b, n) => b.replace(` ${looseAll(n)} `, ' '), ` ${above.filter(l => !l.aside).map(l => l.words).join(' ')} `).replace(WHEN_WHERE, ' ').trim();
+    // A dated title under this job's own lines is another job, whose bullets these are.
+    const own = above.findLastIndex(l => h.names.some(n => names(` ${l.words} `, n)));
+    const mine = [...h.names, h.of.location, h.of.tech, h.of.date].filter(Boolean);
+    if (own >= 0 && above.slice(own + 1).some(l => l.year && !l.aside && mine.reduce((b, n) => b.replace(` ${looseAll(n)} `, ' '), ` ${l.words} `).replace(WHEN_WHERE, ' ').trim())) return false;
     const ok = !missing.length || (missing.length < h.names.length && !rest && missing.every(n => seen.length && names(seen.at(-1), n)));
     seen.push(missing.length ? `${block}${seen.at(-1) ?? ''}` : block);
     return ok;

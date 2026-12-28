@@ -22,7 +22,7 @@ const written = items => items.reduce((out, it, i) => {
 // Dates and places set to one side of ordinary lines aren't a column, however many there are.
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|spring|summer|fall|autumn|winter)[a-z]*\\.?';
 const DATES = new RegExp(`^(?:expected|graduat\\w+|since|class of)?\\W*(?:${MONTH}|present|current|now|ongoing|to|\\d{1,2}/|(?:19|20)\\d\\d|[\\s,'’/–—-])+$`, 'i');
-const PLACE = /^(?:remote|hybrid|on-?site|[A-Z][\p{L}.' -]{1,30},\s*(?:[A-Z]{2,3}|[A-Z]\p{Ll}+(?: [A-Z]\p{Ll}+)?))$/u;
+const PLACE = /^(?:remote|hybrid|on-?site|[A-Z][\p{L}.' -]{1,30},\s*(?:[A-Z]{2,3}|[A-Z]\p{Ll}+(?: [A-Z]\p{Ll}+)?)(?:,\s*[A-Z][\p{L}. ]{1,24})?)$/u;
 const aside = s => DATES.test(s) || PLACE.test(s) || s.split(/\s*[|·,]\s+/).every(x => DATES.test(x) || PLACE.test(x));
 
 // Where the empty strip between two columns is, or null for a page with one.

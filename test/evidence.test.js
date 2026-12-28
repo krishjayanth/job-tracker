@@ -134,6 +134,16 @@ test('a job with its title first, two at one employer, and other ordinary layout
     { title: 'AWARDS', entries: [entry('', ['Lakeside Scholar', 'Hackathon winner'], '')] }], SMALL, 'a small first letter, and awards with no title');
   const LONG = `SUMMARY\n${'I build careful software for people who ship things by sea and by road, '.repeat(10)}always\nEXPERIENCE\nHarbor Labs\n• Led three projects across two teams\n• Wrote tests`;
   ok([{ title: 'SUMMARY', kind: 'list', items: [LONG.split('\n')[1]] }, { title: 'EXPERIENCE', entries: [entry('Harbor Labs', ['Led three projects across two teams', 'Wrote tests'], '')] }], LONG, 'a long summary');
+  const one = (extra, bullets, why) => ok([{ title: 'EXPERIENCE', entries: [entry('Harbor Labs', bullets, '')] }], `Sam Example\nEXPERIENCE\nHarbor Labs 2024 – Present\n• ${A}\n${extra}\n• ${D}`, why);
+  for (const line of ['Sam Example - Page 1', '1', 'Page 1 of 2', 'Key achievements:', 'Technologies: Java, Spring']) one(line, [A, D], line);
+  const TOOLS = `EXPERIENCE\nAcme\nSenior Engineer 2024 – Present\n• ${A}\nTechnologies: Java, Spring\nEngineer 2022 – 2024\n• ${D}`;
+  ok([{ title: 'EXPERIENCE', entries: [entry('Senior Engineer', [A], 'Acme'), entry('Engineer', [D], 'Acme')] }], TOOLS, 'a tools line between two roles');
+  const AWARD = `EDUCATION\nLakeside University 2028\nB.S. Biology, Dean's List\nAWARDS\n• Dean's List\n• Lakeside Scholar`;
+  ok([{ title: 'AWARDS', entries: [entry('', ["Dean's List", 'Lakeside Scholar'], '')] }], AWARD, 'an award named twice');
+  no([{ title: 'EXPERIENCE', entries: [entry('Engineer', [D], 'Acme')] }], `EXPERIENCE\nAcme Engineer 2022\nBeta Intern 2020\n• ${D}`, 'the job under one with no bullets');
+  // A Word line the AI only saw with its link taken out is dropped, and isn't a title either.
+  const LINK = `Experience\nHarbor Labs\n${A}\nPublished the code at https://example.com/code\n${D}`;
+  ok([{ title: 'Experience', entries: [entry('Harbor Labs', [A, D], '')] }], LINK, 'a line with a link');
   // A Word file's text has no bullet marks.
   const WORD = 'Experience\nHarbor Labs\nSoftware Intern\nLed three projects across two teams\nWrote tests\nProjects\nTrail Finder\nPublished it to 300 people';
   const words = (labs, trail) => [{ title: 'Experience', entries: [entry('Harbor Labs', labs)] }, { title: 'Projects', kind: 'projects', entries: [entry('Trail Finder', trail, '')] }];
@@ -155,6 +165,12 @@ test('a rewrite may not change what was done, by whom, or what a number measures
     ['Saved 20 hours a week', 'Saved up to 20 hours a week', 'unsure'],
     ['Increased errors by 15%', 'Reduced errors by 15%', 'direction'],
     ['Cut compute costs', 'Helped cut compute costs', 'helped'],
+    ['Built the billing system for the sales team', 'Helped build the billing system for the sales team', 'helped'],
+    ['Migrated the billing database supporting 10,000 users', 'Helped migrate the billing database, which has 10,000 users', 'helped'],
+    ['Built a payments service', 'Worked with 3 engineers on a payments service', 'helped'],
+    ['Cut load time by 30%', 'Aimed to cut load time by 30%', 'unsure'],
+    ['Built a payments service', 'Currently building a payments service', 'unsure'],
+    ['Built a payments service', 'Attempted to build a payments service', 'unsure'],
     ['Built the company website', 'Assisted in building the company website', 'helped'],
     ['Migrated the billing database with Terraform', 'Helped migrate the billing database with Terraform', 'helped'],
   ]) assert.ok(kinds(line, source).includes(kind), `${line} / ${source}: ${kinds(line, source)}`);
@@ -171,6 +187,16 @@ test('a rewrite may not change what was done, by whom, or what a number measures
     ['Cut login failures by 30% with clearer messages', 'Reduced failed logins by 30% with clearer messages'],
     ['Shipped zero-downtime deploys', 'Shipped deploys without downtime'],
     ['Wrote 20 legal memos', 'Drafted 20 legal memos'],
+    ['Built a dashboard managers use to track stock', 'Built a dashboard that helped managers track stock'],
+    ['Answered product questions for 50+ customers daily', 'Assisted 50+ customers daily with product questions'],
+    ['Cared for 12 patients per shift', 'Supported 12 patients per shift on a surgical ward'],
+    ['Drove $50K in revenue', 'Generated $50K in sales'],
+    ['Onboarded 10 employees', 'Trained 10 new hires'],
+    ['Reduced order mistakes by 25%', 'Cut order errors by 25%'],
+    ['Built AWS Lambda functions for the upload queue', 'Built serverless AWS Lambda functions for the upload queue'],
+    ['Built a caching layer', 'Proposed and built a caching layer'],
+    ['Modeled fluid flow in Python', 'Simulated fluid flow in Python'],
+    ['Priced 12 bids', 'Estimated costs for 12 bids'],
     ['Ran weekly sprint meetings for the platform team', 'Ran sprint planning for the platform team'],
     ['Hosted the service on EC2', 'Deployed a Flask backend to EC2'],
     ['Processed 2M rows a day', 'Built a pipeline handling 2M records daily'],
@@ -202,6 +228,15 @@ test('a requirement needs a line about it, and one on the page to count as shown
   assert.deepEqual(onPage(), [false, undefined, true]);
   assert.equal(tailoredMeta(record).shown, 1);
   assert.ok(!('from' in withPage(record).requirements[0]));
+});
+
+test('good evidence in other words is still evidence', () => {
+  const lines = ['Built PostgreSQL schemas and tuned queries', 'Presented findings to executives', 'Mentored two interns', 'Shipped Kubernetes releases with no downtime'];
+  const wants = ['relational databases', 'communicating with stakeholders', 'coaching junior engineers', 'running containers on Kubernetes in production'];
+  const inv = inventoryOf({ text: `EXPERIENCE\nHarbor Labs\n${lines.map(l => `• ${l}`).join('\n')}` });
+  const { bullets } = inv.sections[0].entries[0];
+  const { requirements } = checkTailored(answer([], { requirements: wants.map((text, i) => ({ text, kind: 'must', evidence: [bullets[i].id] })) }), inv, wants.join(', '));
+  assert.deepEqual(requirements.map(r => r.status), wants.map(() => 'shown'));
 });
 
 test('a rule about who can apply is only settled by something about that rule', () => {

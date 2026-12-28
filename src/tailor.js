@@ -364,13 +364,18 @@ const skillsLeft = (inv, sections) => {
   return inv.sections.flatMap(s => s.skills).flatMap(k => k.items).filter(x => !shown.has(loose(x)));
 };
 
-const DENIES = /\b(?:not|never|no|without|lack\w*|haven['’]t|don['’]t)\b/i;
+const DENIES = /\b(?:not|never|lack\w*|haven['’]t|don['’]t|no (?:experience|knowledge|background))\b/i;
 const EVERYDAY = new Set('a an and are as at be by for from have in into is of on or our the their this to we with you your will who that using use used experience experienced strong ability able skill skilled knowledge understanding familiar familiarity proficient proficiency work working year years plus etc must should required preferred good great excellent including such'.split(' '));
 const telling = text => String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}+#]+/u).filter(w => w.length > 1 && !EVERYDAY.has(w));
+// Words that show each other, by how they start.
+const KIN = ['database|sql|postgres|mysql|sqlite|mongo|schema', 'communicat|present|explain|wrote|writing|speak', 'coach|mentor|train|taught|teach|tutor', 'stakeholder|executive|client|customer|manager', 'cloud|aws|azure|gcp',
+  'container|docker|kubernetes', 'frontend|react|vue|angular|css|html', 'backend|server|api|fastapi|django|flask|express', 'test|pytest|jest|cypress|playwright', 'lead|led|manag|direct', 'collaborat|team|together|partner', 'data|analy|pandas|sql|tableau']
+  .map(g => new RegExp(`^(?:${g})`));
 // Whether two pieces of text are about any of the same thing, forgiving endings ("graduating"
 // and "graduate") and names written together ("APIs" and "FastAPI").
 function related(a, b) {
   const have = telling(b);
+  if (KIN.some(re => telling(a).some(w => re.test(w)) && have.some(h => re.test(h)))) return true;
   return telling(a).some(w => have.some(h => h === w || (Math.min(w.length, h.length) >= 4 && h.slice(0, Math.max(4, w.length - 3)) === w.slice(0, Math.max(4, w.length - 3))) || hasTerm(h, w)));
 }
 
