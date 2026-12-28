@@ -398,7 +398,14 @@ $('#view-resume').addEventListener('submit', async e => {
       const { who, always } = factDraft;
       const draft = factDraft;
       factDraft = { about: draft.about, other: draft.other, text: '', who: 'me', always: false };
-      await saveFacts(x => x.facts.push(...lines.map(text => ({ about, text, who, always })))).catch(err => { factDraft = draft; throw err; });
+      await saveFacts(x => {
+        for (const text of lines) {
+          // Already there when an earlier try was saved but its answer never arrived.
+          const same = x.facts.find(f => f.about === about && f.text === text.replace(/\s+/g, ' '));
+          if (same) Object.assign(same, { who, always });
+          else x.facts.push({ about, text, who, always });
+        }
+      }).catch(err => { factDraft = draft; throw err; });
       toast(lines.length === 1 ? 'Added the fact' : `Added ${lines.length} facts`);
       $('#ft-text')?.focus();
     } catch (err) { toast(err.message); }
@@ -498,6 +505,7 @@ $('#view-resume').addEventListener('click', async e => {
       const id = gone.dataset.factDelete;
       const at = resume.tailor.facts.findIndex(f => f.id === id);
       const fact = resume.tailor.facts[at];
+      if (!fact) return undefined; // clicked twice: it's already gone
       await saveFacts(x => { x.facts = x.facts.filter(f => f.id !== id); });
       // Undo puts back this one fact, not the whole list as it was.
       toast('Deleted the fact', () => saveFacts(x => { if (!x.facts.some(f => f.id === id)) x.facts.splice(at, 0, fact); }));

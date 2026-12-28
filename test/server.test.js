@@ -177,7 +177,7 @@ test('a job description becomes a finished resume, saved, downloaded and linked 
 
   const both = await Promise.all([1, 2, 3].map(() => call('POST', `/api/tailored/${id}/application`)));
   const applied = both[0].body.id;
-  assert.deepEqual(both.map(r => r.body.id), [applied, applied, applied], 'asked three times at once, added once');
+  assert.deepEqual(both.map(r => r.body.id), [applied, applied, applied], 'however often it is asked, the same one');
   assert.equal((await call('POST', `/api/tailored/${id}/application`)).body.id, applied, 'only added once');
   const app = async () => (await call('GET', '/api/state')).body.applications.find(a => a.id === applied);
   assert.deepEqual([(await app()).company, (await app()).tailoredId, (await app()).resumeId], ['Contoso', id, before.insights.currentId]);
