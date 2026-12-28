@@ -353,6 +353,7 @@ $('#view-resume').addEventListener('submit', async e => {
   if (form.matches('[data-tailor-form]')) {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(form));
+    const draft = tailorDraft;
     if (!body.posting.trim()) { toast('Paste the job description first'); return $('#tl-posting').focus(); }
     return withConsent(async () => {
       const btn = $('[data-tailor-go]');
@@ -368,9 +369,10 @@ $('#view-resume').addEventListener('submit', async e => {
         btn.disabled = false;
         btn.classList.remove('busy');
         toast(err.message);
-        // Everything typed stays. The version asked for is remembered too, so if it's gone the
-        // form says so instead of moving on to another.
-        tailorDraft = { ...tailorDraft, ...body };
+        // The version asked for is gone: remember it, so the form asks for another instead of
+        // moving on to one. Not if the form has been started afresh for another job meanwhile.
+        if (!err.data?.versionGone || tailorDraft !== draft) return undefined;
+        tailorDraft.versionId = body.versionId;
         resumeJson = '';
         return loadResume();
       }

@@ -196,6 +196,7 @@ test('a resume is only made from the version that was chosen, never another in i
     const r = await call('POST', '/api/tailored', { posting, versionId });
     assert.equal(r.status, 409, String(versionId));
     assert.match(r.body.error, /Choose another/);
+    assert.equal(r.body.versionGone, true);
   }
   const after = (await call('GET', '/api/resume')).body;
   assert.deepEqual(after.tailor.list, before.tailor.list, 'nothing was saved');

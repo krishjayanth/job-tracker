@@ -1101,7 +1101,7 @@ app.post('/api/tailored', async (req, res) => {
   // been deleted is never swapped for another without asking.
   const { versionId } = req.body;
   const version = versionId === undefined ? currentVersion(versions, { timeZone: user.store.db.timeZone }) : versions.find(v => v.id === versionId);
-  if (!version) return res.status(409).json({ error: 'The resume version you chose was deleted. Choose another one' });
+  if (!version) return res.status(409).json({ error: 'The resume version you chose was deleted. Choose another one', versionGone: true });
   const { list } = await tailoredFor(user.id);
   if (list.some(t => t.state === 'working')) return res.status(409).json({ error: 'nuj is still making your last one. Wait for it to finish first' });
   if (list.length >= MAX_TAILORED) return res.status(400).json({ error: `You can keep up to ${MAX_TAILORED} tailored resumes. Delete one you don't need` });
