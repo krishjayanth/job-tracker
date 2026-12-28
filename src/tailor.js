@@ -70,6 +70,14 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
     if (!projects) out.push(projects = { id: id('s'), title: 'Projects', kind: 'entries', skills: [], entries: [] });
     projects.entries.push(...extra.values());
   }
+  // Facts about the person rather than any one thing get a short section at the end, so they
+  // have somewhere to go that doesn't credit them to an employer.
+  const general = numbered.filter(f => !f.about.trim());
+  if (general.length) {
+    const entry = { id: id('e'), title: '', right: '', subtitle: '', subright: '', tech: '', bullets: [], fromFacts: true };
+    out.push({ id: id('s'), title: 'Additional', kind: 'list', skills: [], entries: [entry] });
+    for (const f of general) f.entry = entry.id;
+  }
   return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text };
 }
 
@@ -171,7 +179,7 @@ What's true:
 How to tailor:
 - Work out what this employer needs day to day, and substantially rewrite and reorder around that. Don't just swap in the posting's words. Use its words only where they are true of the work.
 - For general software roles bring out production code, APIs, databases, testing, customer impact and ownership. For AI roles: agents, retrieval, evaluation, safety and monitoring. For platform and data roles: deployment, pipelines, integration, performance and monitoring. For product, mobile and other roles: what shipped, who used it, feedback and working with others. Judge other fields the same way, by what that work is measured on.
-- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry made only of facts ("fromFacts") is for when it beats what's there.
+- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry made only of facts ("fromFacts") is for when it beats what's there. The one in "Additional" holds facts that aren't about any one job or project: they go there and nowhere else, never under an employer.
 
 How to write a bullet:
 - Accomplished X, as measured by Y, by doing Z: lead with an action and what came of it, give the confirmed figure or scope, then how. Vary the order and the verbs. If there's no figure, an honest outcome or scope is fine: never make one up and never leave a blank.
@@ -197,7 +205,7 @@ export function tailorInput(inv, { posting, company = '', role = '' }) {
           bullets: e.bullets.map(b => ({ id: b.id, text: clean(b.text) })),
         })),
       })),
-    facts: inv.facts.map(f => ({ id: f.ref, about: f.entry ? clean(titles.get(f.entry)) : 'anything', entry: f.entry ?? undefined, text: clean(f.text), ...(f.who === 'team' && { team: true }), ...(f.always && { always: true }) })),
+    facts: inv.facts.map(f => ({ id: f.ref, about: clean(titles.get(f.entry)) || 'anything', entry: f.entry ?? undefined, text: clean(f.text), ...(f.who === 'team' && { team: true }), ...(f.always && { always: true }) })),
   };
 }
 
@@ -402,6 +410,33 @@ function checkEligibility(asked, inv, posting) {
   return out.slice(0, 8);
 }
 
+// ---- facts that are always used --------------------------------------------------------------
+// Whether a line really tells a fact it rests on. One that went back to the person's own words
+// keeps the list of what it was made from, but only tells what those words say.
+const tells = (b, ref) => b.sources.some(s => s.id === ref && (!['same', 'heldback'].includes(b.state) || loose(b.text).includes(loose(s.text))));
+
+// "Always use" is a promise, so it isn't left to the AI: a fact it passed over, or that was lost
+// when a line went back to the person's own words, goes in as they wrote it, under what it's
+// about. A team's result says it's one.
+function putInAlways(checked, inv) {
+  let n = 0;
+  for (const f of inv.facts.filter(x => x.always && x.entry)) {
+    if (checked.doc.sections.some(s => s.entries?.some(e => e.bullets.some(b => tells(b, f.ref))))) continue;
+    const from = inv.sections.find(s => s.entries.some(e => e.id === f.entry));
+    const section = checked.doc.sections.find(s => s.id === from.id);
+    let entry = section.entries.find(e => e.id === f.entry);
+    if (!entry) {
+      // Back where the resume has it, among those that are shown.
+      const at = from.entries.findIndex(e => e.id === f.entry);
+      const before = new Set(from.entries.slice(0, at).map(e => e.id));
+      entry = { ...from.entries[at], bullets: [] };
+      section.entries.splice(section.entries.filter(e => before.has(e.id)).length, 0, entry);
+    }
+    const text = f.who === 'team' && !TEAMWORK.test(f.text) ? `${tidyLine(f.text)} (team result)` : tidyLine(f.text);
+    entry.bullets.push({ id: `a${++n}`, text, was: null, sources: [{ id: f.ref, text: f.text, who: f.who, fact: true }], bold: boldFor(text), priority: 5, state: 'new', why: '' });
+  }
+}
+
 // ---- dates that don't agree -----------------------------------------------------------------
 // A fact with a different graduation date than the resume: nuj asks which is right. It never
 // picks one, and least of all the one that would suit the job.
@@ -523,7 +558,9 @@ function settle(doc) {
 }
 
 export async function finish(checked, inv, { pages = 1 } = {}) {
-  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare: checked.spare });
+  putInAlways(checked, inv);
+  const always = inv.facts.filter(f => f.always);
+  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare: checked.spare, needed: b => always.some(f => tells(b, f.ref)) });
   return {
     doc: settle(fitted.doc),
     cut: fitted.cut.map(c => ({ ...c, entry: (({ fromFacts, ...e }) => e)(c.entry), bullets: c.bullets.map(({ context, ...b }) => b) })),
@@ -559,14 +596,16 @@ export function checklist(record, found) {
   const edited = everyLine.filter(b => b.state === 'edited').length;
   const tooBold = everyLine.filter(b => b.bold.join('').length > b.text.length * 0.45);
   const gone = record.keep.filter(k => !doc.sections.some(s => s.entries.some(e => e.id === k.id)));
-  const sources = new Set(everyLine.flatMap(b => b.sources.map(s => s.id)));
-  const unused = record.always.filter(f => !sources.has(f.ref));
+  const unused = record.always.filter(f => !everyLine.some(b => tells(b, f.ref)));
+  // Nothing left that nuj may cut by itself.
+  const allPromised = everyLine.every(b => record.always.some(f => tells(b, f.ref)) || record.keep.some(k => doc.sections.some(s => s.entries.some(e => e.id === k.id && e.bullets.includes(b)))));
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const check = (id, label, pass, note = '') => ({ id, label, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail', note });
   const full = found.reach >= 0.85;
   return [
     check('pages', want === 1 ? 'Fits on one page, and fills it' : `Fits on ${want} pages`, found.pages <= want && (want > 1 || full),
-      found.pages > want ? `It runs to ${many(found.pages, 'page')}. Take out a line or two.`
+      found.pages > want && allPromised && record.always.length + record.keep.length ? `It runs to ${many(found.pages, 'page')}, and everything on it is something you always use or keep. Take out a line, turn off Always for one in My facts, or tailor again with two pages.`
+        : found.pages > want ? `It runs to ${many(found.pages, 'page')}. Take out a line or two.`
         : want === 1 && !full ? `It fills ${Math.round(found.reach * 100)}% of the page. ${record.cut?.length ? 'Put back a line, or add' : 'Add'} more to My facts.` : ''),
     check('size', `Body text is ${BODY} point`, found.sizes.filter(x => x !== 20).every(x => Math.abs(x - BODY) < 0.2)),
     check('backed', 'Every line is backed by your resume or facts', edited ? null : true,
@@ -577,7 +616,7 @@ export function checklist(record, found) {
     check('bold', 'Only key figures are bold', !tooBold.length),
     ...(skills.length ? [check('skills', 'Each skills line fits on one line', found.skillsOneLine)] : []),
     ...(record.keep.length ? [check('keep', 'Everything you always keep is there', !gone.length, gone.map(k => k.name).join(', '))] : []),
-    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.map(f => `"${clip(f.text, 70)}"`).join(', '))] : []),
+    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back from Left out, or turn off Always use in My facts.` : '')] : []),
     check('tidy', 'Nothing overlaps or runs off the page', found.tidy),
     check('readable', 'Hiring software can read every line', found.readable),
     check('word', 'The Word file says the same as the PDF', found.sameWords),

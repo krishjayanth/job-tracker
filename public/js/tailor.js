@@ -287,7 +287,8 @@ function factsTabHtml() {
       <form class="fact-form" data-fact-form>
         <div class="tailor-fields two">
           <div class="field"><label for="ft-about">About</label><select id="ft-about" data-fact-field="about">
-            ${option('', 'Me, or anything')}${entries.map(e => option(e.name, e.name)).join('')}${option('+', 'Something not on my resume')}</select></div>
+            ${option('', 'Me, or anything')}${entries.map(e => option(e.name, e.name)).join('')}${option('+', 'Something not on my resume')}</select>
+            ${d.about ? '' : '<span class="hint">Used in a short Additional section at the end. If it belongs to a job or project, choose that instead.</span>'}</div>
           ${d.about === '+' ? `<div class="field"><label for="ft-other">What is it called?</label><input id="ft-other" maxlength="120" autocomplete="off" data-fact-field="other" value="${esc(d.other)}" placeholder="e.g. Trail Finder app"></div>` : ''}
         </div>
         <div class="field wide"><label for="ft-text">Facts, one on each line</label>
