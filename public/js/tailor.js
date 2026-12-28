@@ -43,6 +43,10 @@ function tailorFormHtml() {
   const noneLeft = !ai.unlimited && !ai.left;
   const working = tailor.list.some(t => t.state === 'working');
   const left = aiLeftText(ai);
+  // The version chosen may have been deleted since, perhaps in another tab: ask again rather
+  // than quietly showing a different one.
+  const versionId = d.versionId ?? insights.currentId;
+  const versionGone = !versions.some(v => v.id === versionId);
   // Started from an application: say so, since the resume will be saved to it.
   const forApp = d.applicationId && state.applications.find(a => a.id === d.applicationId);
   return `
@@ -56,8 +60,9 @@ function tailorFormHtml() {
         <div class="tailor-fields">
           <div class="field"><label for="tl-company">Company</label><input id="tl-company" name="company" maxlength="200" autocomplete="off" data-tailor-field="company" value="${esc(d.company)}" placeholder="Read from the posting"></div>
           <div class="field"><label for="tl-role">Role</label><input id="tl-role" name="role" maxlength="300" autocomplete="off" data-tailor-field="role" value="${esc(d.role)}" placeholder="Read from the posting"></div>
-          <div class="field"><label for="tl-version">Made from</label><select id="tl-version" name="versionId" data-tailor-field="versionId">
-            ${[...versions].reverse().map(v => `<option value="${esc(v.id)}" ${v.id === (d.versionId ?? insights.currentId) ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+          <div class="field"><label for="tl-version">Made from</label><select id="tl-version" name="versionId" required data-tailor-field="versionId" ${versionGone ? 'aria-describedby="tl-version-gone"' : ''}>
+            ${versionGone ? '<option value="" selected>Choose a version</option>' : ''}${[...versions].reverse().map(v => `<option value="${esc(v.id)}" ${v.id === versionId ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+            ${versionGone ? '<span class="hint" id="tl-version-gone">The one you chose was deleted</span>' : ''}</div>
           <div class="field"><label for="tl-pages">Length</label><select id="tl-pages" name="pages" data-tailor-field="pages">
             <option value="1">One page</option><option value="2" ${d.pages === '2' ? 'selected' : ''}>Up to two pages</option></select></div>
         </div>
@@ -362,7 +367,12 @@ $('#view-resume').addEventListener('submit', async e => {
       } catch (err) {
         btn.disabled = false;
         btn.classList.remove('busy');
-        return toast(err.message);
+        toast(err.message);
+        // Everything typed stays. The version asked for is remembered too, so if it's gone the
+        // form says so instead of moving on to another.
+        tailorDraft = { ...tailorDraft, ...body };
+        resumeJson = '';
+        return loadResume();
       }
       resumeJson = '';
       await loadResume();

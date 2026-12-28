@@ -1096,8 +1096,12 @@ app.post('/api/tailored', async (req, res) => {
   if (posting.length < 40) return res.status(400).json({ error: 'Paste the whole job description' });
   if (posting.length > MAX_POSTING) return res.status(400).json({ error: `That job description is very long. Keep it under ${MAX_POSTING.toLocaleString('en-US')} characters` });
   const versions = await listVersions(user.id);
-  const version = versions.find(v => v.id === req.body.versionId) ?? currentVersion(versions, { timeZone: user.store.db.timeZone });
-  if (!version) return res.status(400).json({ error: 'Add your resume first' });
+  if (!versions.length) return res.status(400).json({ error: 'Add your resume first' });
+  // The current version stands in only when none was named: one that was chosen and has since
+  // been deleted is never swapped for another without asking.
+  const { versionId } = req.body;
+  const version = versionId === undefined ? currentVersion(versions, { timeZone: user.store.db.timeZone }) : versions.find(v => v.id === versionId);
+  if (!version) return res.status(409).json({ error: 'The resume version you chose was deleted. Choose another one' });
   const { list } = await tailoredFor(user.id);
   if (list.some(t => t.state === 'working')) return res.status(409).json({ error: 'nuj is still making your last one. Wait for it to finish first' });
   if (list.length >= MAX_TAILORED) return res.status(400).json({ error: `You can keep up to ${MAX_TAILORED} tailored resumes. Delete one you don't need` });
