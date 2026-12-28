@@ -13,27 +13,32 @@
 // may not understand the new data) and asks to be reloaded.
 let pageBuild = null; // the fingerprint this page was loaded with
 let outdated = false; // newer code is live
-function listen() {
+function listen(missed = false) {
   const events = new EventSource('/api/events');
-  let dropped = false;
+  let dropped = missed; // changes may have come while no stream was open
   events.addEventListener('build', e => {
     if (!pageBuild) pageBuild = e.data;
     else if (e.data !== pageBuild) return newVersion();
-    if (dropped) load().catch(() => {});
+    if (dropped) {
+      load().catch(() => {});
+      if (view === 'resume') loadResume();
+    }
     dropped = false;
   });
   events.onerror = () => {
     dropped = true;
     if (events.readyState !== EventSource.CLOSED || outdated) return;
     load().catch(() => {});
-    setTimeout(listen, 10_000);
+    setTimeout(listen, 10_000, true);
   };
   events.onmessage = e => {
     if (outdated) return;
-    load().catch(() => {});
+    // Only tailored resumes or My facts changed: nothing else shows them.
+    if (e.data === 'tailored') { if (view === 'resume') loadResume(); return; }
+    const loaded = load().catch(() => {});
     if (e.data === 'reports' && view === 'reports') loadReports();
     if (view === 'developer') loadDeveloper();
-    if (view === 'resume') loadResume();
+    if (view === 'resume') resumeOutOfDate(loaded);
   };
 }
 listen();

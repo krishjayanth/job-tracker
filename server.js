@@ -31,7 +31,8 @@ import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } fro
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
-import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish, buildFiles } from './src/tailor.js';
+import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish } from './src/tailor.js';
+import { filesFor, forgetFiles } from './src/tailoredfiles.js';
 import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
 import { authEnabled, checkAuthConfig, isAllowed, markSignup, openSignup, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
@@ -210,8 +211,10 @@ app.use('/api', async (req, res, next) => {
 
 // --- live updates (Server-Sent Events), per person ------------------------------
 const clients = new Map(); // user id -> Set of open responses
-function broadcast(userId) {
-  for (const res of clients.get(userId) || []) res.write('data: update\n\n');
+// `what`: 'update' when the tracker changed (or anything else might have), 'tailored' when only
+// tailored resumes or My facts did, which the rest of the dashboard doesn't show.
+function broadcast(userId, what = 'update') {
+  for (const res of clients.get(userId) || []) res.write(`data: ${what}\n\n`);
 }
 // Sync progress reaches that person's open tabs, at most every PROGRESS_MS: each message
 // makes every open tab fetch the whole tracker again, which is a lot during a big sync.
@@ -1080,7 +1083,7 @@ app.put('/api/facts', async (req, res) => {
   const { facts, keep, error } = checkFacts(req.body);
   if (error) return res.status(400).json({ error });
   await updateTailored(req.account.id, data => { Object.assign(data, { facts, keep }); });
-  broadcast(req.account.id);
+  broadcast(req.account.id, 'tailored');
   res.json({ facts, keep });
 });
 
@@ -1136,7 +1139,7 @@ const patchTailored = (userId, id, fn) => updateTailored(userId, async data => {
 });
 
 async function makeTailored(user, record, version, run) {
-  const step = async name => { await patchTailored(user.id, record.id, t => { t.step = name; }); broadcast(user.id); };
+  const step = async name => { await patchTailored(user.id, record.id, t => { t.step = name; }); broadcast(user.id, 'tailored'); };
   try {
     const { facts, keep, sections: read } = await tailoredFor(user.id);
     const hash = sectionsKey(version.text);
@@ -1153,20 +1156,21 @@ async function makeTailored(user, record, version, run) {
     await steps;
     await step('fitting');
     const done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
-    const { checks } = await buildFiles(done);
+    const { checks } = await filesFor(user.id, { ...record, ...done });
     const result = await patchTailored(user.id, record.id, t => {
       Object.assign(t, done, { checks, state: 'ready', step: null, updatedAt: new Date().toISOString(), company: t.company || checked.company, role: t.role || checked.role });
     });
     const a = result.record && user.store.applications.find(x => x.id === record.applicationId);
-    if (a) { a.tailoredId = record.id; user.store.save(); }
+    if (a) { a.tailoredId = record.id; changed(user); }
   } catch (err) {
     await run.release();
     // Messages from ask() are written for the person; anything else is nuj's own fault.
     const known = /^The AI/.test(err.message);
     if (!known) recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' });
     await patchTailored(user.id, record.id, t => Object.assign(t, { state: 'failed', step: null, error: known ? err.message : "nuj couldn't put this one together. Try again" }) && undefined);
+    broadcast(user.id); // the run it gave back shows on other pages too
   }
-  broadcast(user.id);
+  broadcast(user.id, 'tailored');
 }
 
 const findTailored = async req => (await tailoredFor(req.account.id)).list.find(t => t.id === req.params.id);
@@ -1184,7 +1188,7 @@ app.get('/api/tailored/:id/:kind', async (req, res) => {
   if (tooMany(`tailored-file:${req.account.id}`, { max: 300 })) return res.status(429).json({ error: "That's a lot of downloads. Try again in an hour" });
   const record = await findTailored(req);
   if (record?.state !== 'ready') return res.status(404).json({ error: "That tailored resume isn't ready" });
-  const files = await buildFiles(record);
+  const files = await filesFor(req.account.id, record);
   const save = req.query.view === undefined;
   res.set({
     'Content-Type': kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -1205,10 +1209,10 @@ app.patch('/api/tailored/:id', async (req, res) => {
     if (req.body.op === undefined) return undefined;
     const edit = await applyEdit(t, req.body);
     if (edit.error) return edit;
-    t.checks = (await buildFiles(t)).checks;
+    t.checks = (await filesFor(req.account.id, t)).checks;
   });
   if (result.error) return res.status(result.status ?? 400).json({ error: result.error });
-  broadcast(req.account.id);
+  broadcast(req.account.id, 'tailored');
   res.json({ ok: true });
 });
 
@@ -1220,8 +1224,10 @@ app.delete('/api/tailored/:id', async (req, res) => {
     data.list.splice(at, 1);
   });
   if (result.error) return res.status(404).json({ error: result.error });
+  forgetFiles(user.id, req.params.id);
   for (const a of user.store.applications) if (a.tailoredId === req.params.id) delete a.tailoredId;
   changed(user);
+  broadcast(user.id, 'tailored');
   res.json({ ok: true });
 });
 
@@ -1241,6 +1247,7 @@ app.post('/api/tailored/:id/application', async (req, res) => {
   refresh(a);
   changed(user);
   await patchTailored(user.id, record.id, t => { t.applicationId = a.id; });
+  broadcast(user.id, 'tailored');
   res.json({ id: a.id });
 });
 
