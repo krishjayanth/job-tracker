@@ -90,13 +90,35 @@ export function layoutLines(text) {
   return out;
 }
 
-// Emails, phone numbers, profile links and the person's own name taken out of any text of
-// theirs. `name` is theirs when it's known.
-export function scrub(text, name = '') {
-  let out = String(text ?? '').replace(EMAIL, '[email]').replace(PROFILE, '[link]').replace(PHONE, '[phone]');
-  const who = name.trim();
-  if (who.length > 3) out = out.replace(new RegExp(who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'), '[Name]');
+// Written with a country code ("+44 20 7946 0958"), a web address of any kind, and a street
+// address: only looked for when taking them out, not when laying a resume out. "Drive" and
+// "Court" are left to the details at the top: "12 Data Drive events" is work.
+const PHONE_ABROAD = /\+\d(?:[\s().-]*\d){7,14}/g;
+const LINK = /\b(?:https?:\/\/|www\.)[^\s,;|)]+/gi;
+const STREET = /\b\d{1,6}[A-Z]?\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w'-]*\s+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Boulevard|Blvd|Parkway|Pkwy)\b\.?(?:,?\s*(?:Apt|Unit|Suite|#)\.?\s*\w+)?/g;
+const exactly = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+
+// Emails, phone numbers, links, street addresses and the person's own name taken out of any
+// text of theirs. `who`: their name when it's known, or { name, contact } with the details at
+// the top of their resume, which are taken out wherever else they turn up (a site of their
+// own has no pattern to know it by). A town stays: jobs have those too.
+export function scrub(text, who = '') {
+  const { name = '', contact = [] } = typeof who === 'string' ? { name: who } : who;
+  let out = String(text ?? '').replace(EMAIL, '[email]').replace(PROFILE, '[link]').replace(LINK, '[link]').replace(PHONE, '[phone]').replace(PHONE_ABROAD, '[phone]').replace(STREET, '[address]');
+  for (const c of contact) {
+    const detail = String(c?.text ?? c).trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
+    if (/^\S+\.[a-z]{2,}(\/\S*)?$/i.test(detail) || (detail.match(/\d/g) ?? []).length >= 7 || /^\d+\s+\p{L}/u.test(detail)) out = out.replace(new RegExp(`(?<![\\w.])${exactly(detail)}(?![\\w-])`, 'gi'), '[contact]');
+  }
+  if (name.trim().length > 3) out = out.replace(new RegExp(exactly(name.trim()), 'gi'), '[Name]');
   return out;
+}
+// The same for everything inside a list or an object, whatever its fields are called, so a
+// field added later can't be forgotten.
+export function scrubAll(value, who) {
+  if (typeof value === 'string') return scrub(value, who);
+  if (Array.isArray(value)) return value.map(v => scrubAll(v, who));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubAll(v, who)]));
+  return value;
 }
 export const nameOn = text => layoutLines(text).find(l => l.kind === 'name')?.text.trim() ?? '';
 
@@ -104,9 +126,10 @@ export const nameOn = text => layoutLines(text).find(l => l.kind === 'name')?.te
 // review doesn't need to know who you are or how to reach you. The same details further down
 // (a footer, a second page's header) go too.
 export function withoutContact(text) {
-  const name = nameOn(text);
-  return layoutLines(text)
-    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : scrub(l.text, name)))
+  const lines = layoutLines(text);
+  const who = { name: nameOn(text), contact: lines.filter(l => l.kind === 'contact').flatMap(l => l.text.split(/\s*[|·•]\s*/)) };
+  return lines
+    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : scrub(l.text, who)))
     .join('\n');
 }
 

@@ -30,7 +30,7 @@ import { BULLET, bodyOf, carryOnCount } from './src/lines.js';
 import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } from './src/latex.js';
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
-import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
+import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, clientFor, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
 import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish, buildFiles } from './src/tailor.js';
 import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
@@ -189,6 +189,12 @@ app.get('/cal/:file', async (req, res) => {
 
 // --- everything below requires sign-in -----------------------------------------
 app.use(requireLogin);
+// Resumes, facts and reviews are never kept by a browser or anything on the way to it, so the
+// next person at a shared computer can't find them.
+app.use(['/api/resume', '/api/tailored', '/api/facts', '/api/insights'], (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 app.use(express.static('public'));
 app.use('/vendor/d3', express.static(path.resolve('node_modules/d3/dist')));
 app.use('/vendor/d3-sankey', express.static(path.resolve('node_modules/d3-sankey/dist')));
@@ -841,8 +847,9 @@ app.post('/api/resume/:id/rewrite', async (req, res) => {
 // The LaTeX is sent to an online compiler to make the PDF, so it's asked first, separately
 // from OpenAI: someone can build in LaTeX without the AI.
 app.post('/api/resume/latex-consent', (req, res) => {
+  if (typeof req.body?.allow !== 'boolean') return res.status(400).json({ error: 'Choose whether nuj may send your resume' });
   const db = req.account.store.db;
-  db.latexConsent = req.body?.allow === false ? null : { at: new Date().toISOString(), service: COMPILE_SERVICE };
+  db.latexConsent = !req.body.allow ? null : { at: new Date().toISOString(), service: COMPILE_SERVICE };
   changed(req.account);
   res.json({ latex: { service: COMPILE_SERVICE, consent: Boolean(db.latexConsent) } });
 });
@@ -882,7 +889,7 @@ app.post('/api/resume/:id/latex', async (req, res) => {
     const run = await reserveRun(user);
     if (!run.error) {
       try {
-        const sections = await structureResume(source.text);
+        const sections = await structureResume(source.text, { client: await aiClient(user) });
         if (sections) { resume = { ...read, sections: sections.sections }; by = 'ai'; } else await run.release();
       } catch {
         await run.release();
@@ -1002,12 +1009,17 @@ app.delete('/api/resume/:id/pdf', async (req, res) => {
 // Uses the server's OpenAI key, with a daily limit for everyone but the owner. Nothing is
 // sent until you've allowed it once.
 app.post('/api/insights/consent', (req, res) => {
+  // Only a plain yes is a yes: a request that got garbled on the way isn't one.
+  if (typeof req.body?.allow !== 'boolean') return res.status(400).json({ error: 'Choose whether nuj may send your resume' });
   const db = req.account.store.db;
   db.insights ??= {};
-  db.insights.consent = req.body?.allow === false ? null : { at: new Date().toISOString(), version: CONSENT_VERSION };
+  db.insights.consent = !req.body.allow ? null : { at: new Date().toISOString(), version: CONSENT_VERSION };
   changed(req.account);
   res.json({ ai: aiStatus(req.account, { demo: DEMO }) });
 });
+
+// For this person's requests to OpenAI: stops the moment they take back their yes.
+const aiClient = user => clientFor(() => aiStatus(user, { demo: DEMO }).consent);
 
 // Checks shared by both AI actions. Returns an error to send, or null.
 function aiBlocked(user) {
@@ -1031,7 +1043,7 @@ app.post('/api/insights/review', async (req, res) => {
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
   let review;
   try {
-    review = DEMO ? demoReview(input) : await writeReview(input);
+    review = DEMO ? demoReview(input) : await writeReview(input, { client: await aiClient(user) });
     if (!review) throw new Error("The AI's review didn't come back complete. Try again later");
   } catch (err) {
     await run.release();
@@ -1143,13 +1155,13 @@ async function makeTailored(user, record, version, run) {
     let sections = read[hash] ?? null;
     if (!sections && !DEMO) {
       // Read once for each resume; nuj's own rules do if the AI can't.
-      sections = (await structureResume(version.text).catch(() => null))?.sections ?? null;
+      sections = (await structureResume(version.text, { client: await aiClient(user) }).catch(() => null))?.sections ?? null;
       if (sections) await rememberSections(user.id, hash, sections);
     }
     const inv = inventoryOf({ text: version.text, sections, facts, keep });
     const job = { posting: record.posting, company: record.company, role: record.role };
     let steps = Promise.resolve();
-    const checked = DEMO ? demoTailored(inv, job) : await writeTailored(inv, job, { onStep: name => { steps = steps.then(() => step(name)); } });
+    const checked = DEMO ? demoTailored(inv, job) : await writeTailored(inv, job, { client: await aiClient(user), onStep: name => { steps = steps.then(() => step(name)); } });
     await steps;
     await step('fitting');
     const done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
@@ -1262,7 +1274,7 @@ app.post('/api/applications/:id/fit', async (req, res) => {
   let result;
   try {
     const args = { resumeText: version.text, posting: a.posting, role: a.role, company: a.company };
-    result = DEMO ? demoFit(args) : await checkApplicationFit(args);
+    result = DEMO ? demoFit(args) : await checkApplicationFit(args, { client: await aiClient(user) });
   } catch (err) {
     await run.release();
     return res.status(502).json({ error: err.message });

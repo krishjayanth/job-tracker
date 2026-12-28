@@ -39,6 +39,29 @@ async function openai() {
   return client;
 }
 
+// The same client for one person's work, which asks `allowed()` before every request, a second
+// try included: a resume takes several over a minute or two, and once someone says nuj may no
+// longer send theirs, nothing more goes. (The library's own retries are off, since it can't ask.)
+export async function clientFor(allowed, given, { waitMs = 800 } = {}) {
+  const c = given ?? await openai();
+  const stillAllowed = () => {
+    if (!allowed()) throw Object.assign(new Error('The AI was stopped, because you no longer allow nuj to send your resume to OpenAI'), { kind: 'consent' });
+  };
+  const create = async request => {
+    for (let tries = 1; ; tries++) {
+      stillAllowed();
+      try {
+        return await c.chat.completions.create(request, { maxRetries: 0 });
+      } catch (err) {
+        const passing = err.status === undefined || [408, 409, 429].includes(err.status) || err.status >= 500;
+        if (tries > 1 || !passing) throw err;
+        await new Promise(r => setTimeout(r, waitMs));
+      }
+    }
+  };
+  return { chat: { completions: { create } }, stillAllowed };
+}
+
 // ---- the daily limit --------------------------------------------------------------
 
 const today = () => new Date().toISOString().slice(0, 10); // a UTC day
@@ -130,6 +153,7 @@ export async function ask({ name, schema, system, user: content, client: given, 
       messages: [{ role: 'system', content: system }, { role: 'user', content }],
     });
   } catch (err) {
+    if (err.kind === 'consent') throw err; // the person's choice, not something that went wrong
     recordError('insights', err, { level: err.status === 429 ? 'warning' : 'error', detail: name });
     throw new Error(err.status === 429 ? 'The AI is busy right now. Try again in a minute' : "The AI couldn't answer just now. Try again in a moment");
   }
