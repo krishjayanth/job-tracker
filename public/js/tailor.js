@@ -8,6 +8,7 @@
 let resumeTab = 'tailor';   // 'tailor', 'facts' or 'versions'
 let tailorOpen = null;      // the id of the tailored resume on show, or null for the form
 let tailorRecord = null;    // it in full, from /api/tailored/<id> (see loadResume)
+let tailorListed = '';      // how the list showed it when it was fetched
 let tailorDraft = {};       // what's typed in the form, kept across redraws
 let tailorEditing = null;   // { id, text }: the line being reworded by hand
 let tailorShowAll = false;  // the lines that didn't change are listed too
@@ -226,6 +227,7 @@ function changesHtml(t) {
 
 // ---- its pages, drawn from the real PDF ----
 let tailorDrawn = null; // { key, pages: [canvas image] } for the one on show, kept while the next loads
+let tailorDrawing = null; // { key } for the one being fetched, so a redraw meanwhile doesn't fetch it again
 async function drawTailorPages() {
   const box = $('#resume-body [data-tailor-pages]');
   if (!box) return;
@@ -235,6 +237,10 @@ async function drawTailorPages() {
   if (tailorDrawn?.id === id) show(tailorDrawn.pages);
   if (tailorDrawn?.key === key) return;
   box.setAttribute('aria-busy', 'true');
+  if (tailorDrawing?.key === key) return; // it fills in whichever box is on the page when it's done
+  const run = tailorDrawing = { key };
+  // Whether what's on the page is still this resume as it was when this started.
+  const wanted = () => { const el = $('#resume-body [data-tailor-pages]'); return tailorDrawing === run && el?.dataset.tailorPages === id && el.dataset.at === at ? el : null; };
   let pages;
   try {
     const lib = await pdfLib();
@@ -242,6 +248,7 @@ async function drawTailorPages() {
     const doc = await task.promise;
     pages = [];
     for (let n = 1; n <= Math.min(doc.numPages, 3); n++) {
+      if (tailorDrawing !== run) break; // a newer one has taken over
       const page = await doc.getPage(n);
       const viewport = page.getViewport({ scale: 1400 / page.getViewport({ scale: 1 }).width });
       const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
@@ -250,15 +257,20 @@ async function drawTailorPages() {
     }
     await task.destroy();
   } catch {
-    box.removeAttribute('aria-busy');
-    if (!box.childElementCount) box.innerHTML = '<p class="hint">nuj couldn\'t show the pages here. The downloads still work.</p>';
+    const now = wanted();
+    if (tailorDrawing === run) tailorDrawing = null;
+    if (!now) return;
+    now.removeAttribute('aria-busy');
+    if (!now.childElementCount) now.innerHTML = '<p class="hint">nuj couldn\'t show the pages here. The downloads still work.</p>';
     return;
   }
+  const now = wanted();
+  if (tailorDrawing !== run) return;
+  tailorDrawing = null;
   // Something newer may be on the page by now.
-  if (tailorOpen !== id) return;
+  if (tailorOpen !== id || tailorRecord?.updatedAt !== at) return;
   tailorDrawn = { key, id, pages };
-  const now = $('#resume-body [data-tailor-pages]');
-  if (now?.dataset.at === at) { now.replaceChildren(...pages.map(src => Object.assign(new Image(), { src, alt: '' }))); now.removeAttribute('aria-busy'); }
+  if (now) { now.replaceChildren(...pages.map(src => Object.assign(new Image(), { src, alt: '' }))); now.removeAttribute('aria-busy'); }
 }
 
 // ---- My facts: what's true but isn't on the resume ----
@@ -449,6 +461,7 @@ $('#view-resume').addEventListener('click', async e => {
   if (tab) {
     resumeTab = tab.dataset.resumeTab;
     renderResume();
+    if (resumeStale) loadResume();
     return $(`#resume-body [data-resume-tab="${resumeTab}"]`)?.focus();
   }
   const open = at('[data-tailor-open]');
