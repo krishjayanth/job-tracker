@@ -2179,3 +2179,17 @@ p.nudge { margin: 0 0 14px; }
   .facts li { grid-template-columns: 1fr auto; gap: 4px 12px; }
   .facts p { grid-column: 1 / -1; }
 }
+
+/* The narrowest phones: the company takes the room the tick box and status leave, and a long
+   name ends in "…", so the table never runs past the screen. (Sized as Role is above.) */
+@media (max-width: 374px) {
+  .apps .col-pick + th { width: 100%; }
+  .apps .col-pick + td { max-width: 0; }
+  .apps .col-pick + td .name, .apps .col-pick + td .sub { max-width: 100%; }
+  /* A deadline with a time in it goes onto a second line instead of taking the names' room. */
+  .apps .due { white-space: normal; }
+}
+/* Below this a logo would leave only a few letters of the name beside it. */
+@media (max-width: 359px) {
+  .apps .col-pick + td .co-slot { display: none; }
+}
