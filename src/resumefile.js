@@ -37,26 +37,60 @@ const require = createRequire(import.meta.url);
 const FILES = { regular: '400Regular/Carlito_400Regular', bold: '700Bold/Carlito_700Bold', italic: '400Regular_Italic/Carlito_400Regular_Italic' };
 const styleOf = r => (r.bold ? 'bold' : r.italic ? 'italic' : 'regular');
 
-// Each font cut down to the letters a resume uses (Latin, with accents, and common signs),
-// once. pdf-lib can trim fonts itself, but with these it drops the shapes of most letters:
+// Each font cut down to the letters a resume uses (Latin, with accents, and common signs), once. pdf-lib can trim fonts itself, but with these it drops the shapes of most letters:
 // the PDF then reads back perfectly and shows almost nothing.
 const LETTERS = [[0x20, 0x7e], [0xa0, 0x17f], [0x2010, 0x2026], [0x2030, 0x203a]];
 const SIGNS = '€™→≈≤≥−•';
 let trimmed = null;
 export function trimmedFonts() {
-  trimmed ??= (async () => {
-    const { default: subsetFont } = await import('subset-font');
-    const text = LETTERS.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i))).join('') + SIGNS;
-    const out = {};
-    for (const [style, file] of Object.entries(FILES)) {
-      const font = await subsetFont(fs.readFileSync(require.resolve(`@expo-google-fonts/carlito/${file}.ttf`)), text, { targetFormat: 'truetype' });
-      // The reader looks a few bytes past the last letter (a space, which has no shape).
-      out[style] = Buffer.concat([font, Buffer.alloc(16)]);
-    }
-    return out;
-  })().catch(err => { trimmed = null; throw err; });
+  trimmed ??= trimFonts().catch(err => { trimmed = null; throw err; });
   return trimmed;
 }
+async function trimFonts() {
+  const text = LETTERS.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i))).join('') + SIGNS;
+  const out = {};
+  for (const [style, file] of Object.entries(FILES)) out[style] = await cutDown(`carlito/${file}`, text);
+  return out;
+}
+const fontFile = name => fs.readFileSync(require.resolve(`@expo-google-fonts/${name}.ttf`));
+async function cutDown(name, text) {
+  const { default: subsetFont } = await import('subset-font');
+  // The reader looks a few bytes past the last letter (a space, which has no shape).
+  return Buffer.concat([await subsetFont(fontFile(name), text, { targetFormat: 'truetype' }), Buffer.alloc(16)]);
+}
+
+// ---- letters past the usual ones ---------------------------------------------------------
+// Greek, Cyrillic and rarer Latin letters are in Carlito too, but as fonts of their own: it draws
+// a Greek "Α" and a Latin "A" with one shape, and a font in a PDF says one letter for each shape,
+// so a name in Greek would read back as a mix of the two.
+// Chinese and Japanese come from Noto Sans SC, Korean from Noto Sans KR. They're large, so they
+// are only read when a resume needs them, only the letters it uses go into its PDF, and they're
+// let go of a while after. What no font here has stays in the Word file, and the checks say
+// which letters the PDF is missing: they're never dropped quietly.
+const OTHERS = {
+  sc: { regular: 'noto-sans-sc/400Regular/NotoSansSC_400Regular', bold: 'noto-sans-sc/700Bold/NotoSansSC_700Bold' },
+  kr: { regular: 'noto-sans-kr/400Regular/NotoSansKR_400Regular', bold: 'noto-sans-kr/700Bold/NotoSansKR_700Bold' },
+};
+const CARLITO = [['greek', /\p{Script=Greek}/u], ['cyrillic', /\p{Script=Cyrillic}/u], ['latin', /./u]];
+const FAMILIES = [...CARLITO.map(([name]) => name), ...Object.keys(OTHERS)];
+const fileOf = (family, style) => (OTHERS[family] ? OTHERS[family][style === 'bold' ? 'bold' : 'regular'] : `carlito/${FILES[style]}`);
+const whole = new Map(); // font file -> { font, has, timer }
+async function wholeFont(name) {
+  let kept = whole.get(name);
+  if (!kept) {
+    const { default: fontkit } = await import('@pdf-lib/fontkit');
+    const font = fontkit.create(fontFile(name));
+    kept = { font, has: new Set(font.characterSet) };
+    whole.set(name, kept);
+  }
+  clearTimeout(kept.timer);
+  kept.timer = setTimeout(() => whole.delete(name), 5 * 60_000).unref();
+  return kept;
+}
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/;
+
+// One of the other fonts with just these letters in it.
+export const letterFont = (family, style, letters) => cutDown(fileOf(family, style), letters);
 
 // The fonts in a new PDF. No joined letters ("ti" as one shape): some hiring software reads
 // those back wrong, and Word doesn't use them, so widths match.
@@ -72,7 +106,7 @@ async function withFonts() {
 }
 
 let measuring = null; // loaded once, the first time a resume is laid out
-async function loadMeasurer() {
+async function basicMeasurer() {
   measuring ??= withFonts().then(({ fonts }) => {
     const known = new Set(fonts.regular.getCharacterSet());
     const widths = new Map();
@@ -93,9 +127,43 @@ async function loadMeasurer() {
   return measuring;
 }
 
-// Text the font can draw: odd spaces and dashes made plain, anything else it lacks left out.
+// The measurer for these documents: Carlito, and for any letters past its usual ones, which font
+// has them (`from`) and how wide they are there.
+async function loadMeasurer(...docs) {
+  const basic = await basicMeasurer();
+  const headings = docs.flatMap(d => d?.sections ?? []).map(s => String(s.title ?? '').toUpperCase()); // as they're printed
+  const others = [...new Set(plain((JSON.stringify(docs) + headings.join(' ')).replace(/\\u[\da-f]{4}|\\[nrt"\\]/gi, ' ')))].filter(c => !basic.known.has(c.codePointAt(0)));
+  const from = new Map(); // letter -> which of FAMILIES
+  for (const c of others) {
+    for (const family of HANGUL.test(c) ? ['kr'] : [CARLITO.find(([, re]) => re.test(c))[0], 'sc', 'kr']) {
+      if ((await wholeFont(fileOf(family, 'regular'))).has.has(c.codePointAt(0))) { from.set(c, family); break; }
+    }
+  }
+  const fonts = {};
+  for (const family of new Set(from.values())) for (const style of ['regular', 'bold', 'italic']) fonts[`${family}:${style}`] = (await wholeFont(fileOf(family, style))).font;
+  const segments = text => {
+    const out = [];
+    for (const c of text) {
+      const family = from.get(c) ?? null;
+      if (out.length && out.at(-1).family === family) out.at(-1).text += c; else out.push({ family, text: c });
+    }
+    return out;
+  };
+  const wide = (family, style, text) => { const f = fonts[`${family}:${style}`]; return [...text].reduce((n, c) => n + f.glyphForCodePoint(c.codePointAt(0)).advanceWidth / f.unitsPerEm, 0); };
+  return {
+    from, segments, known: { has: code => basic.known.has(code) || from.has(String.fromCodePoint(code)) },
+    width: (text, style, size = BODY) => (from.size ? segments(text).reduce((n, s) => n + (s.family ? wide(s.family, style, s.text) * size : basic.width(s.text, style, size)), 0) : basic.width(text, style, size)),
+  };
+}
+const EVERYTHING = { has: () => true };
+
+// Text the font can draw: odd spaces and dashes made plain, accents joined to their letters,
+// marks with no shape of their own taken out. What it lacks is left out of the PDF (and told,
+// see readBack).
+const HIDDEN = /[\p{Cf}\p{Cc}\ufe0e\ufe0f]/gu;
 const TIDY = { ' ': ' ', ' ': ' ', ' ': ' ', '‑': '-', '‐': '-', '−': '-', '­': '' };
-const drawable = (text, known) => [...String(text ?? '')].map(c => TIDY[c] ?? c).filter(c => c && known.has(c.codePointAt(0))).join('');
+const plain = text => [...String(text ?? '')].map(c => TIDY[c] ?? c).join('').normalize('NFC').replace(/\s/g, ' ').replace(HIDDEN, '');
+const drawable = (text, known) => [...plain(text)].filter(c => known.has(c.codePointAt(0))).join('');
 
 // ---- from the resume to rows -------------------------------------------------------------
 // "Cut calls by 40% ..." with its bold phrases as runs of one style each.
@@ -129,7 +197,7 @@ function rowsOf(doc, known) {
   const contact = (doc.contact || []).map(c => ({ text: p(c.text), url: c.url })).filter(c => c.text);
   if (contact.length) rows.push({ type: 'contact', parts: contact, gap: 'none' });
   for (const s of (doc.sections || []).filter(hasContent)) {
-    rows.push({ type: 'heading', runs: [{ text: p(s.title).toUpperCase(), bold: true }], gap: 'section' });
+    rows.push({ type: 'heading', runs: [{ text: p(String(s.title ?? '').toUpperCase()), bold: true }], gap: 'section' });
     if (s.kind === 'skills') {
       for (const k of s.skills.filter(x => x.items.length)) rows.push({ type: 'skill', runs: runs(skillRuns(k)), gap: 'none' });
       continue;
@@ -151,14 +219,29 @@ function rowsOf(doc, known) {
   return rows;
 }
 
+// Chinese and Japanese are written without spaces: a line can break between any two letters,
+// though never before a closing mark or after an opening one.
+const NO_SPACES = /[\u2e80-\u2fdf\u3005-\u3007\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{3134f}]/u;
+const CLOSES = /[\u3001\u3002\uff0c\uff0e\uff1a\uff1b\uff01\uff1f\uff09\u300d\u300f\u3011\u3015\u3009\u300b\u30fc,.:;!?)%\]]/, OPENS = /[\uff08\u300c\u300e\u3010\u3014\u3008\u300a(\[]/;
+const breakable = (a, b) => (NO_SPACES.test(a) || NO_SPACES.test(b)) && !CLOSES.test(b) && !OPENS.test(a);
+
 // Runs broken into lines no wider than `max`, at spaces. A word keeps the pieces of
-// different styles inside it ("40%" in bold then a comma).
+// different styles inside it ("40%" in bold then a comma). One marked `tight` follows the one
+// before with no space.
 function wrapRuns(runs, max, m) {
   const words = [];
   let word = [];
   for (const r of runs) {
     for (const piece of r.text.split(/( )/)) {
-      if (piece === ' ') { if (word.length) words.push(word); word = []; } else if (piece) word.push({ ...r, text: piece });
+      if (piece === ' ') { if (word.length) words.push(word); word = []; continue; }
+      let part = '';
+      const add = () => { if (part) word.push({ ...r, text: part }); part = ''; };
+      for (const c of piece) {
+        const before = part ? [...part].at(-1) : word.length ? [...word.at(-1).text].at(-1) : '';
+        if (before && breakable(before, c)) { add(); words.push(word); word = Object.assign([], { tight: true }); }
+        part += c;
+      }
+      add();
     }
   }
   if (word.length) words.push(word);
@@ -168,7 +251,8 @@ function wrapRuns(runs, max, m) {
   let line = null;
   for (const w of words) {
     const n = wide(w);
-    if (line && line.width + space + n <= max) { line.words.push(w); line.width += space + n; } else lines.push(line = { words: [w], width: n });
+    const gap = w.tight ? 0 : space;
+    if (line && line.width + gap + n <= max) { line.words.push(w); line.width += gap + n; } else lines.push(line = { words: [w], width: n });
   }
   return lines;
 }
@@ -285,7 +369,7 @@ function leastNeeded(doc, keep) {
 // Without it only the spacing changes: after someone edits by hand, nothing of theirs goes
 // without asking. Returns { doc, cut, cutSkills, spacing, pages, fill }.
 export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true, spare = [] } = {}) {
-  const m = await loadMeasurer();
+  const m = await loadMeasurer(source, spare);
   const doc = structuredClone(source);
   const cutSkills = trimSkills(doc, m);
   let cut = structuredClone(spare);
@@ -321,7 +405,7 @@ export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true,
 
 // Bullets whose last line is one short word, which wastes a line.
 export async function straggling(doc) {
-  const m = await loadMeasurer();
+  const m = await loadMeasurer(doc);
   return layout(doc, spacingAt(1), m).rows
     .filter(r => r.type === 'bullet' && r.lines.length > 1 && r.lines.at(-1).width < 40).map(r => r.id);
 }
@@ -330,12 +414,22 @@ export async function straggling(doc) {
 const webUrl = url => (/^(https?:\/\/|mailto:)[^\s()<>]+$/i.test(url || '') ? url : null);
 
 export async function writePdf(doc, spacing) {
-  const m = await loadMeasurer();
+  const m = await loadMeasurer(doc);
+  const lettersOf = family => [...m.from].filter(([, f]) => f === family).map(([c]) => c).join('');
   const [{ rgb, PDFName, PDFString }, { pdf, fonts }] = await Promise.all([import('pdf-lib'), withFonts()]);
+  for (const family of FAMILIES.filter(lettersOf)) {
+    for (const style of OTHERS[family] ? ['regular', 'bold'] : ['regular', 'bold', 'italic']) fonts[`${family}:${style}`] = await pdf.embedFont(await letterFont(family, style, lettersOf(family)), { subset: false });
+  }
+  const fontOf = (family, style) => (family ? fonts[`${family}:${style}`] ?? fonts[`${family}:regular`] : fonts[style]);
   const plan = layout(doc, spacingAt(spacing), m);
   const pages = Array.from({ length: plan.pages }, () => pdf.addPage([PAGE.w, PAGE.h]));
   const black = rgb(0, 0, 0);
-  const draw = (page, text, x, y, style, size = BODY) => text && page.drawText(text, { x, y, size, font: fonts[style], color: black });
+  const draw = (page, text, x, y, style, size = BODY) => {
+    for (const s of text ? m.segments(text) : []) {
+      page.drawText(s.text, { x, y, size, font: fontOf(s.family, style), color: black });
+      x += m.width(s.text, style, size);
+    }
+  };
   // Where the letters sit within a line's height.
   const base = (top, lead = LEAD) => PAGE.h - top - lead * 0.76;
   // A line of words, each stretch of one style as one piece, so it reads back with its spaces.
@@ -343,7 +437,7 @@ export async function writePdf(doc, spacing) {
     const pieces = [];
     words.forEach((w, i) => w.forEach((r, k) => {
       const style = styleOf(r);
-      const text = i && !k ? ` ${r.text}` : r.text;
+      const text = i && !k && !w.tight ? ` ${r.text}` : r.text;
       const last = pieces.at(-1);
       if (last?.style === style) last.text += text;
       else pieces.push({ style, text });
@@ -397,7 +491,9 @@ export async function writePdf(doc, spacing) {
 // spacing and indents are the very ones the PDF was laid out with.
 const xml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 const twips = pt => Math.round(pt * 20);
-const FONT = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/>';
+// Calibri has no Chinese, Japanese or Korean: Word is told which font to use for those.
+const fontFor = (text = '') => `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="${HANGUL.test(text) ? 'Malgun Gothic' : /[\u3040-\u30ff]/.test(text) ? 'Yu Gothic' : NO_SPACES.test(text) ? 'Microsoft YaHei' : 'Calibri'}"/>`;
+const FONT = fontFor();
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -405,14 +501,13 @@ const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
 const WORD_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 
 export async function writeDocx(doc, spacing) {
-  const m = await loadMeasurer();
   const { default: JSZip } = await import('jszip');
   const space = spacingAt(spacing);
   const links = [];
-  const run = (r, size = BODY) => `<w:r><w:rPr>${FONT}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}<w:color w:val="000000"/><w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr><w:t xml:space="preserve">${xml(r.text)}</w:t></w:r>`;
+  const run = (r, size = BODY) => `<w:r><w:rPr>${fontFor(r.text)}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}<w:color w:val="000000"/><w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr><w:t xml:space="preserve">${xml(r.text)}</w:t></w:r>`;
   const para = (style, gap, extra, body, lead = LEAD) => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${extra.num ?? ''}${extra.border ?? ''}${extra.tabs ?? ''}<w:spacing w:before="${twips(gap)}" w:after="${extra.after ?? 0}" w:line="${twips(lead)}" w:lineRule="exact"/>${extra.ind ?? ''}${extra.jc ?? ''}</w:pPr>${body}</w:p>`;
   const bulletIndent = `<w:ind w:left="${twips(BULLET_TEXT)}" w:hanging="${twips(BULLET_TEXT - BULLET_AT)}"/>`;
-  const body = rowsOf(doc, m.known).map(row => {
+  const body = rowsOf(doc, EVERYTHING).map(row => { // Word finds a font for any letter itself
     const gap = row.gap === 'none' ? 0 : space[row.gap];
     if (row.type === 'name') return para('Title', 0, { jc: '<w:jc w:val="center"/>' }, run(row.runs[0], NAME_SIZE), NAME_LEAD);
     if (row.type === 'contact') {
@@ -449,10 +544,24 @@ export async function writeDocx(doc, spacing) {
 // ---- reading the finished files back ---------------------------------------------------------
 // What's checked is what will be sent, not the plan for it: the PDF is opened again and
 // measured, and the Word file's words are compared with the PDF's.
-const squash = s => [...String(s ?? '')].map(c => TIDY[c] ?? c).join('').replace(/[\s•|]+/g, '').toLowerCase();
+const squash = s => plain(s).replace(/[\s•|]+/g, '').toUpperCase().toLowerCase();
+
+// Everything on the page with what to call it, as it was before any font had a say.
+function* fieldsOf(doc) {
+  yield ['your name', doc.name];
+  for (const c of doc.contact || []) yield ['your contact details', c.text];
+  for (const s of (doc.sections || []).filter(hasContent)) {
+    yield ['a heading', String(s.title ?? '').toUpperCase()];
+    if (s.kind === 'skills') { for (const k of s.skills) yield ['your skills', `${k.label ?? ''} ${k.items.join(' ')}`]; continue; }
+    for (const e of s.entries) {
+      yield [`"${e.title || s.title}"`, [e.title, e.right, e.subtitle, e.subright, e.tech].filter(Boolean).join(' ')];
+      for (const b of e.bullets) yield [`a line under "${e.title || s.title}"`, b.text];
+    }
+  }
+}
 
 export async function readBack(doc, pdfBytes, docxBytes) {
-  const m = await loadMeasurer();
+  const m = await loadMeasurer(doc);
   const { getDocumentProxy } = await import('unpdf');
   const pdf = await getDocumentProxy(new Uint8Array(pdfBytes));
   const sizes = new Set();
@@ -490,6 +599,9 @@ export async function readBack(doc, pdfBytes, docxBytes) {
     pages: pdf.numPages, sizes: [...sizes].sort((a, b) => a - b), tidy: inside && !overlaps,
     // How far down the last page the words reach, between its margins.
     reach: Math.round((PAGE.h - CLOSE.margin - bottom) / (PAGE.h - CLOSE.margin * 2) * 100) / 100,
-    readable: bullets.every(b => all.includes(squash(drawable(b.text, m.known)))), sameWords,
+    // Compared with the words as they were written, not as the font could show them.
+    readable: [doc.name, ...doc.sections.filter(hasContent).map(s => s.title), ...bullets.map(b => b.text)].every(t => all.includes(squash(t))), sameWords,
+    // Letters the PDF has no shape for, and where: [{ where, letters }].
+    lost: [...fieldsOf(doc)].map(([where, t]) => ({ where, letters: [...new Set(plain(t))].filter(c => !m.known.has(c.codePointAt(0))).join('') })).filter(x => x.letters),
   };
 }
