@@ -289,6 +289,7 @@ app.get('/api/state', async (req, res) => {
   const user = req.account;
   const reports = canSeeReports(user) ? { open: await openCount(), requests: await pendingCount(), errors: await openErrorCount(), feedback: await unreadCount() } : null;
   const db = user.store.db;
+  await settleInterrupted(user); // before the runs left are counted
   const versions = await listVersions(user.id);
   // Companies with no logo yet get their site looked up by name in the background; open
   // pages fetch the tracker again when one turns up. Not for the demo's made-up companies.
@@ -892,7 +893,7 @@ app.post('/api/resume/:id/latex', async (req, res) => {
   let by = 'rules';
   const ai = aiStatus(user, { demo: DEMO });
   if (ai.available && ai.consent && !DEMO) {
-    const run = await reserveRun(user);
+    const run = await takeRun(user);
     if (!run.error) {
       try {
         const sections = await structureResume(source.text, { client: await aiClient(user) });
@@ -1030,6 +1031,12 @@ app.post('/api/insights/consent', (req, res) => {
 // For this person's requests to OpenAI: stops the moment they take back their yes.
 const aiClient = user => clientFor(() => aiStatus(user, { demo: DEMO }).consent);
 
+// One of today's runs, after giving back any an interruption cost.
+async function takeRun(user) {
+  await settleInterrupted(user);
+  return reserveRun(user);
+}
+
 // Checks shared by both AI actions. Returns an error to send, or null.
 function aiBlocked(user) {
   const ai = aiStatus(user, { demo: DEMO });
@@ -1048,7 +1055,7 @@ app.post('/api/insights/review', async (req, res) => {
   if (!input) return res.status(400).json({ error: 'Add your resume first' });
   const db = user.store.db;
   if (db.insights.review?.inputHash === inputHash) return res.json({ cached: true, ai: aiStatus(user, { demo: DEMO }) });
-  const run = await reserveRun(user);
+  const run = await takeRun(user);
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
   let review;
   try {
@@ -1123,10 +1130,11 @@ app.post('/api/tailored', async (req, res) => {
   const { versionId } = req.body;
   const version = versionId === undefined ? currentVersion(versions, { timeZone: user.store.db.timeZone }) : versions.find(v => v.id === versionId);
   if (!version) return res.status(409).json({ error: 'The resume version you chose was deleted. Choose another one', versionGone: true });
+  await settleInterrupted(user);
   // `replaces`: a failed one being tried again.
   const no = cannotStart(await tailoredFor(user.id), req.body.replaces);
   if (no) return res.status(no.status).json({ error: no.error });
-  const run = await reserveRun(user);
+  const run = await takeRun(user);
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
   const now = new Date().toISOString();
   const record = {
@@ -1138,7 +1146,7 @@ app.post('/api/tailored', async (req, res) => {
   if (saved.error) { await run.release(); return res.status(saved.status).json({ error: saved.error }); }
   broadcast(user.id);
   res.status(202).json({ id: record.id, ai: aiStatus(user, { demo: DEMO }) });
-  startTailoring(user, record, version, run, { demo: DEMO, notify: () => broadcast(user.id, 'tailored') }).then(made => {
+  startTailoring(user, record, version, { demo: DEMO, notify: () => broadcast(user.id, 'tailored') }).then(made => {
     const a = made && user.store.applications.find(x => x.id === record.applicationId);
     if (a) { a.tailoredId = record.id; user.store.save(); }
     broadcast(user.id); // its application, or the run it gave back, shows on other pages too
@@ -1147,7 +1155,9 @@ app.post('/api/tailored', async (req, res) => {
 
 // Stop one that's being made.
 app.post('/api/tailored/:id/cancel', async (req, res) => {
-  if (!await stopTailoring(req.account.id, req.params.id)) return res.status(409).json({ error: "That one isn't being made any more" });
+  const stopped = await stopTailoring(req.account.id, req.params.id);
+  await settleInterrupted(req.account); // or nothing was making it any more
+  if (!stopped) return res.status(409).json({ error: "That one isn't being made any more" });
   res.json({ ok: true, ai: aiStatus(req.account, { demo: DEMO }) });
 });
 
@@ -1197,6 +1207,7 @@ app.patch('/api/tailored/:id', async (req, res) => {
 app.delete('/api/tailored/:id', async (req, res) => {
   const user = req.account;
   await stopTailoring(user.id, req.params.id); // nothing more is sent for one that's gone
+  await settleInterrupted(user); // its run, if it's owed one, before it goes
   const result = await updateTailored(user.id, data => {
     const at = data.list.findIndex(t => t.id === req.params.id);
     if (at < 0) return { error: 'That tailored resume was already deleted' };
@@ -1243,7 +1254,7 @@ app.post('/api/applications/:id/fit', async (req, res) => {
   // 'tailor': answers from before tailoring (no score) are asked again.
   const key = hashOf(['tailor', a.posting, version.id, version.updatedAt]);
   if (a.fit?.key === key) return res.json({ fit: a.fit, cached: true, ai: aiStatus(user, { demo: DEMO }) });
-  const run = await reserveRun(user);
+  const run = await takeRun(user);
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
   let result;
   try {

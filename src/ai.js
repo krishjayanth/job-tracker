@@ -73,7 +73,8 @@ export async function clientFor(allowed, given, { waitMs = 800, signal } = {}) {
         const header = name => Number(err.headers?.get?.(name) ?? err.headers?.[name]) || 0;
         const asked = header('retry-after-ms') || header('retry-after') * 1000;
         if (tries > 1 || !passing || asked > 30_000) throw err;
-        await new Promise(r => setTimeout(r, asked || waitMs));
+        let timer;
+        try { await orStop(new Promise(r => { timer = setTimeout(r, asked || waitMs); })); } finally { clearTimeout(timer); }
       }
     }
   };

@@ -26,13 +26,13 @@ const cancelled = () => Object.assign(new Error('You stopped this one'), { kind:
 
 // Starts one and answers with a promise for its end, which never fails. `notify` is called as
 // each step is saved. `given`, `limitMs`, `waitMs`: for the tests' stand-in AI.
-export function startTailoring(user, record, version, run, options = {}) {
+export function startTailoring(user, record, version, options = {}) {
   const key = `${user.id}:${record.id}`;
   const stop = new AbortController();
   const job = { stop };
   jobs.set(key, job);
   user.holds++; // the account stays loaded until it's done (see releaseIdleUsers)
-  job.done = make(user, record, version, run, stop, options)
+  job.done = make(user, record, version, stop, options)
     .catch(err => { recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' }); })
     .finally(() => { jobs.delete(key); user.holds--; });
   return job.done;
@@ -47,7 +47,7 @@ export async function stopTailoring(userId, id) {
   return true;
 }
 
-async function make(user, record, version, run, stop, { demo = false, given, limitMs = JOB_LIMIT_MS, waitMs, notify = () => {} }) {
+async function make(user, record, version, stop, { demo = false, given, limitMs = JOB_LIMIT_MS, waitMs, notify = () => {} }) {
   const timer = setTimeout(() => stop.abort('deadline'), limitMs);
   // Every save checks it's still being made: one that was stopped or deleted stays that way.
   const save = async fn => {
@@ -85,13 +85,15 @@ async function make(user, record, version, run, stop, { demo = false, given, lim
     // it: it's paid for by then, and stopping at the last moment would make runs endless.
     const theirs = ['cancelled', 'consent'].includes(err.kind);
     const usedRun = theirs && Boolean(client?.sent());
-    if (!usedRun) await run.release();
     // Messages from ask() are written for the person; anything else is nuj's own fault.
     const known = theirs || /^The AI/.test(err.message);
     if (!known) recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' });
     await patchTailored(user.id, record.id, t => {
-      if (t.state === 'working') Object.assign(t, { state: 'failed', step: null, usedRun, error: known ? err.message : "nuj couldn't put this one together. Try again" });
+      if (t.state === 'working') Object.assign(t, { state: 'failed', step: null, usedRun, ...(!usedRun && { owed: true }), error: known ? err.message : "nuj couldn't put this one together. Try again" });
     });
+    // Given back from what was saved, never before: if storage fails halfway, it's neither
+    // lost nor given back twice.
+    await settleInterrupted(user);
     notify();
     return null;
   } finally {
@@ -99,12 +101,17 @@ async function make(user, record, version, run, stop, { demo = false, given, lim
   }
 }
 
-// Ones a restart cut short were marked failed as they were read back (see tailoredFor). Their
-// runs are given back here, once: the mark goes in the same save that finds it.
+// Puts right what an interruption left behind, before runs are counted or taken. A resume that's
+// "being made" with nothing making it (its last save failed) becomes a failed one; ones a
+// restart cut short were already marked as they were read back (see tailoredFor). Then the runs
+// owed for them are given back, once: the mark goes in the same save that finds it.
+const JUST_STARTED = 15_000; // saved, and about to be started
 export async function settleInterrupted(user) {
-  if (!(await tailoredFor(user.id)).list.some(t => t.owed)) return;
+  const stuck = t => t.state === 'working' && !jobs.has(`${user.id}:${t.id}`) && !(Date.now() - Date.parse(t.createdAt) < JUST_STARTED);
+  if (!(await tailoredFor(user.id)).list.some(t => t.owed || stuck(t))) return;
   let owed = [];
   await updateTailored(user.id, data => {
+    for (const t of data.list.filter(stuck)) Object.assign(t, { state: 'failed', step: null, owed: true, error: 'nuj was interrupted while making this one. Try again' });
     owed = data.list.filter(t => t.owed);
     for (const t of owed) delete t.owed;
   });

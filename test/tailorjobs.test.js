@@ -42,11 +42,11 @@ const reword = asked => { const out = good.tailored_resume(asked); out.entries[0
 
 async function begin(id, answers, options = {}) {
   const user = person(id);
-  const run = await reserveRun(user);
+  await reserveRun(user);
   const record = { id: 'one', state: 'working', step: 'reading', createdAt: new Date().toISOString(), company: 'Contoso', role: '', url: '', posting: 'Contoso builds APIs in Python with Redis.', pagesWanted: 1, versionId: 'v1', versionName: 'v1' };
   await updateTailored(id, d => { d.list.push(record); });
   const ai = stand({ ...good, ...answers });
-  const done = startTailoring(user, record, { id: 'v1', text: TEXT }, run, { given: ai, waitMs: 1, ...options });
+  const done = startTailoring(user, record, { id: 'v1', text: TEXT }, { given: ai, waitMs: 1, ...options });
   return { user, ai, done, saved: async () => (await tailoredFor(id)).list[0], used: () => user.store.db.insights.usage.count };
 }
 const until = async (what, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 5))) if (await what()) return; throw new Error('never happened'); };
@@ -138,4 +138,28 @@ test('a failed one stays until its new try is taken on, and only a failed one is
   assert.equal((await takeOn('again', { id: 'more', state: 'ready' })).status, 400);
   assert.deepEqual(await takeOn('again', { id: 'retry', state: 'ready' }, 'failed'), {});
   assert.ok((await ids()).includes('retry') && !(await ids()).includes('failed'));
+});
+
+test('Stop does not wait for a pause before a second try', async () => {
+  const { ai, done } = await begin('pause', { tailored_resume: () => { throw Object.assign(new Error('x'), { status: 429, headers: new Headers({ 'retry-after': '20' }) }); } });
+  await until(() => ai.sent.includes('tailored_resume'));
+  const start = performance.now();
+  await stopTailoring('pause', 'one');
+  await done;
+  assert.ok(performance.now() - start < 2000);
+});
+
+test("one that's being made with nothing making it is put right, and its run given back once", async () => {
+  const user = person('stuck');
+  await reserveRun(user);
+  await reserveRun(user);
+  const at = ago => new Date(Date.now() - ago).toISOString();
+  await updateTailored('stuck', d => { d.list.push({ id: 'old', state: 'working', createdAt: at(60_000) }, { id: 'new', state: 'working', createdAt: at(0) }); });
+  await settleInterrupted(user);
+  await settleInterrupted(user);
+  const { list } = await tailoredFor('stuck');
+  assert.deepEqual(list.map(t => t.state), ['failed', 'working'], 'one about to be started is left alone');
+  assert.ok(!list.some(t => t.owed));
+  const day = new Date(Date.now() - 60_000).toISOString().slice(0, 10) === at(0).slice(0, 10);
+  assert.equal(user.store.db.insights.usage.count, day ? 1 : 2);
 });
