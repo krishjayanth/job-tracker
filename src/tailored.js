@@ -131,17 +131,20 @@ export async function applyEdit(record, { op, id, text, value } = {}) {
     if (clean.length > MAX_EDIT) return { error: `Keep a line under ${MAX_EDIT} characters` };
     if (PLACEHOLDER.test(clean)) return { error: 'Fill in the [ ] with your real number, or take it out' };
     if (clean !== at.b.text) Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
+    delete at.b.unread; // theirs now, not the AI's
   } else if (op === 'original') {
     const at = find(id);
     if (!at?.b.was) return { error: "There's no earlier wording for that line" };
-    Object.assign(at.b, { tried: at.b.text, text: at.b.was, bold: at.b.bold.filter(p => at.b.was.includes(p)), state: 'same', why: '' });
+    // `unread` stays with the AI's wording, which can be brought back.
+    Object.assign(at.b, { ...(at.b.unread && { unread: false, triedUnread: true }), tried: at.b.text, text: at.b.was, bold: at.b.bold.filter(p => at.b.was.includes(p)), state: 'same', why: '' });
   } else if (op === 'rewrite') {
     // Back to the AI's wording, after looking at your own. Never one that was held back.
     const at = find(id);
     if (!at?.b.tried || at.b.state !== 'same') return { error: "There's no other wording for that line" };
     const { tried } = at.b;
-    Object.assign(at.b, { text: tried, bold: at.b.bold.filter(p => tried.includes(p)), state: 'rewritten' });
+    Object.assign(at.b, { text: tried, bold: at.b.bold.filter(p => tried.includes(p)), state: 'rewritten', ...(at.b.triedUnread && { unread: true }) });
     delete at.b.tried;
+    delete at.b.triedUnread;
   } else if (op === 'remove') {
     const at = find(id);
     if (!at) return { error: "That line isn't in this resume any more" };
