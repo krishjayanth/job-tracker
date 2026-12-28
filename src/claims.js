@@ -103,6 +103,57 @@ export function unsupported(line, evidence, { results = true } = {}) {
   return out;
 }
 
+// ---- the same facts, but saying something else -------------------------------------------------
+// A line can use only the person's own words and numbers and still not say what they said:
+// "Cut API calls by 40%" isn't "Cut costs by 40%", helping isn't doing, and a plan isn't a
+// result. Like the rest, strict: what's unclear goes back to their own words.
+const NOT = /\b(?:not|never|no|none|without|cannot|unable|failed|\w+n['’]t)\b/i;
+const HELPED = /\b(?:help(?:ed|ing|s)?|assist(?:ed|ing|s)?|support(?:ed|ing|s)?|contribut\w+|shadow(?:ed|ing)|participat\w+)\b/i;
+const SHARED = /\b(?:help\w*|assist\w*|support\w*|contribut\w*|shadow\w*|participat\w*|co-?\w+|collaborat\w*|partner\w*|team\w*|with|alongside|join\w*|part of)\b/i;
+const UNSURE = [/\b(?:plan(?:s|ned|ning)?|propos\w+|intend\w*)\b/i, /\b(?:estimat\w+|project(?:ed|ion|ions)|expect\w*|potential\w*|forecast\w*)\b/i, /\b(?:prototyp\w*|mock-?ups?|proof of concept|simulat\w+|draft\w*)\b/i, /\bup to\b/i];
+const UP = /\b(?:increas\w+|rais(?:ed|ing)|gr[eo]w\w*|boost\w*|improv\w+)\b/i, DOWN = /\b(?:cut(?:ting)?|reduc\w+|decreas\w+|lower\w*|shr[aiu]nk\w*|drop\w*)\b/i;
+// What a number counts: the words just before it and after it, up to where how it was done starts.
+const HOW = /^(?:by|with|using|via|through|from|after|while|when|and|which|that|for|across|in|on|at)$/;
+const FILLER = new Set('a an the of to by its their our my this these more less than over about around nearly almost only just per each every up down total new was were is are it be been as'.split(' '));
+const stem = w => w.replace(/(?:ing|ed|es|er|e)$/, '');
+function counted(text) {
+  const out = new Map(); // number -> the words it goes with
+  for (const part of String(text ?? '').split(/[;:()]|,(?!\d)|\.(?!\d)|\n/)) {
+    const words = part.split(/[\s/–—-]+/).filter(Boolean);
+    words.forEach((w, i) => {
+      const n = w.match(/\d+(?:[.,]\d+)*/)?.[0].replace(/,/g, '');
+      if (!n || /^(?:19|20)\d\d$/.test(n)) return;
+      const near = [];
+      const take = x => { const k = stem(norm(x)); if (k.length > 1 && !FILLER.has(norm(x)) && !/\d/.test(x) && !UP.test(x) && !DOWN.test(x)) near.push(k); };
+      // "Saved the team by caching 40%": what's before a "by" only counts when the number follows it.
+      for (let k = i - 1, seen = 0; k >= 0 && seen < 5; k--, seen++) { if (HOW.test(words[k].toLowerCase()) && k !== i - 1) break; take(words[k]); }
+      for (let k = i + 1, seen = 0; k < words.length && seen < 3 && !HOW.test(words[k].toLowerCase()); k++, seen++) take(words[k]);
+      out.set(n, [...(out.get(n) ?? []), ...near]);
+    });
+  }
+  return out;
+}
+
+// What `line` changes about `source`, the person's own words it rests on: [{ kind, term }] as
+// unsupported() gives.
+export function changedMeaning(line, source) {
+  const text = String(line ?? ''), from = String(source ?? '');
+  const out = [];
+  const no = (from.match(NOT) ?? text.match(NOT))?.[0];
+  if (NOT.test(from) !== NOT.test(text)) out.push({ kind: 'not', term: no });
+  if (HELPED.test(from) && !SHARED.test(text)) out.push({ kind: 'helped', term: from.match(HELPED)[0] });
+  for (const re of UNSURE) if (re.test(from) && !re.test(text)) out.push({ kind: 'unsure', term: from.match(re)[0] });
+  const was = counted(from);
+  for (const [n, words] of counted(text)) {
+    const own = was.get(n);
+    if (own?.length && words.length && !words.some(w => own.some(o => o === w || (w.length > 3 && o.length > 3 && (o.startsWith(w) || w.startsWith(o)))))) out.push({ kind: 'measure', term: n });
+  }
+  if (/\d/.test(text) && ((UP.test(text) && DOWN.test(from) && !UP.test(from) && !DOWN.test(text)) || (DOWN.test(text) && UP.test(from) && !DOWN.test(from) && !UP.test(text)))) {
+    out.push({ kind: 'direction', term: (text.match(UP) ?? text.match(DOWN))[0] });
+  }
+  return out;
+}
+
 // The same in words for the person (and for the AI, asked to put a line right).
 export function explainUnsupported(list) {
   const of = kind => list.filter(x => x.kind === kind).map(x => `"${x.term}"`).join(', ');
@@ -111,6 +162,11 @@ export function explainUnsupported(list) {
     of('name') && `${of('name')} isn't mentioned in your resume or facts for this`,
     of('lead') && `nothing says you ${list.find(x => x.kind === 'lead').term.toLowerCase()} this on your own`,
     of('result') && `nothing says this changed ${of('result').replaceAll('"', '')}`,
+    of('not') && `one says ${of('not')} and the other doesn't`,
+    of('helped') && `you said ${of('helped')}, and this reads as yours alone`,
+    of('unsure') && `it leaves out ${of('unsure')}`,
+    of('measure') && `the number ${of('measure')} was about something else`,
+    of('direction') && `${of('direction')} is the other way round`,
   ].filter(Boolean).join('; ');
 }
 

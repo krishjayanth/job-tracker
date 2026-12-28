@@ -177,12 +177,16 @@ function checksHtml(t) {
 
 function requirementsHtml(t) {
   if (!t.requirements.length) return '';
-  const missing = t.requirements.filter(r => r.status === 'missing'), shown = t.requirements.filter(r => r.status === 'shown');
+  const missing = t.requirements.filter(r => r.status === 'missing'), unsure = t.requirements.filter(r => r.status === 'unverified');
+  // `onPage` false: it's on the resume this was made from, but nothing on this page shows it.
+  const shown = t.requirements.filter(r => r.status === 'shown' && r.onPage !== false), off = t.requirements.filter(r => r.status === 'shown' && r.onPage === false);
   const chip = (r, cls) => `<span class="fit-chip ${cls}" ${r.evidence[0] ? `title="${esc(r.evidence[0])}"` : ''}>${esc(r.text)}${r.kind === 'nice' ? ' <i>bonus</i>' : ''}</span>`;
-  return tailorBlock('match', 'What the job asks for', `${shown.length} of ${t.requirements.length}`, `
-    ${missing.length ? `<div class="fit-group"><span class="fit-label">Not in your resume or facts</span><div class="fit-chips">${missing.map(r => chip(r, 'gap')).join('')}</div>
-      <p class="hint">If you've done one of these, <button class="meta-link" type="button" data-resume-tab="facts">add it to My facts</button> and tailor again. nuj won't add it for you.</p></div>` : ''}
-    ${shown.length ? `<div class="fit-group"><span class="fit-label">You show</span><div class="fit-chips">${shown.map(r => chip(r, 'have')).join('')}</div></div>` : ''}`);
+  const group = (label, list, cls, hint = '') => (list.length ? `<div class="fit-group"><span class="fit-label">${label}</span><div class="fit-chips">${list.map(r => chip(r, cls)).join('')}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</div>` : '');
+  return tailorBlock('match', 'What the job asks for', `${shown.length} of ${t.requirements.length}`,
+    group('Not in your resume or facts', missing, 'gap', `If you've done one of these, <button class="meta-link" type="button" data-resume-tab="facts">add it to My facts</button> and tailor again. nuj won't add it for you.`)
+    + (unsure.length ? `<div class="fit-group"><span class="fit-label">Check these yourself</span><ul class="tl-unsure">${unsure.map(r => `<li><strong>${esc(r.text)}</strong> <span class="hint">The AI pointed to “${esc(r.evidence[0])}”, which may not show it.</span></li>`).join('')}</ul></div>` : '')
+    + group('Yours, but not on this page', off, 'gap', 'Put its line back from Left out if this job needs it.')
+    + group('This page shows', shown, 'have'));
 }
 
 const LINE_STATE = { rewritten: 'Reworded', new: 'From My facts', heldback: 'Kept your words', edited: 'Edited by you', same: 'Your words' };

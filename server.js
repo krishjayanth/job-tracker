@@ -31,7 +31,7 @@ import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } fro
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
-import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish } from './src/tailor.js';
+import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish, withPage } from './src/tailor.js';
 import { filesFor, forgetFiles } from './src/tailoredfiles.js';
 import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
@@ -1178,7 +1178,7 @@ const findTailored = async req => (await tailoredFor(req.account.id)).list.find(
 app.get('/api/tailored/:id', async (req, res) => {
   const record = await findTailored(req);
   if (!record) return res.status(404).json({ error: 'That tailored resume was deleted' });
-  const { previous, ...rest } = record;
+  const { previous, ...rest } = withPage(record);
   res.json({ ...rest, canUndo: Boolean(previous) });
 });
 
