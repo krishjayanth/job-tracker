@@ -80,7 +80,8 @@
       </div>
     </div>
 
-    <!-- Live demo -->
+    <!-- Live demo. These rows are where one lap of the animation in site.js ends and the next begins, so
+         keep the two in step. They are also what people who prefer reduced motion see. -->
     <section id="demo">
       <div class="wrap">
         <div class="section-head" data-reveal>
@@ -88,44 +89,23 @@
           <p>Every few minutes, new application emails are read, understood and folded into the right application, without you doing anything.</p>
         </div>
 
-        <div class="card demo" data-reveal style="--d:1">
-          <div class="demo-col">
-            <p class="demo-label"><span class="live-dot"></span>Inbox</p>
-            <ul class="mails">
-              <li class="mail" data-app="northwind" data-stage="applied" data-label="Applied" data-role="Software Engineer Intern" data-company="Northwind">
-                <span class="from">no-reply@greenhouse-mail.io</span><span class="subj">Thanks for applying to Northwind</span>
-              </li>
-              <li class="mail" data-app="northwind" data-stage="oa" data-label="Assessment" data-role="Software Engineer Intern" data-company="Northwind" data-due="Oct 30">
-                <span class="from">support@hackerrank.com</span><span class="subj">Northwind invited you to a coding assessment</span>
-              </li>
-              <li class="mail" data-app="lumen" data-stage="interview" data-label="Interview" data-role="Product Designer" data-company="Lumen Labs">
-                <span class="from">notifications@ashbyhq.com</span><span class="subj">Let's schedule your interview with Lumen Labs</span>
-              </li>
-              <li class="mail" data-app="halcyon" data-stage="rejected" data-label="Rejected" data-role="Data Analyst" data-company="Halcyon">
-                <span class="from">halcyon@myworkday.com</span><span class="subj">An update on your Halcyon application</span>
-              </li>
-              <li class="mail" data-app="lumen" data-stage="offer" data-label="Offer" data-role="Product Designer" data-company="Lumen Labs">
-                <span class="from">notifications@ashbyhq.com</span><span class="subj">Your offer from Lumen Labs</span>
-              </li>
-            </ul>
-          </div>
-
-          <div class="pipe" aria-hidden="true">
-            <div class="pipe-inner">
-              <div class="pipe-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg></div>
-              <span class="pipe-label">classify</span>
-            </div>
-          </div>
-
-          <div class="demo-col">
-            <p class="demo-label">Applications</p>
-            <ul class="apps">
-              <li class="app" id="app-northwind"><span class="logo">N</span><span class="meta"><span class="name">Northwind</span><span class="role">Software Engineer Intern<span class="due">Due Oct 30</span></span></span><span class="status s-oa">Assessment</span></li>
-              <li class="app" id="app-lumen"><span class="logo">L</span><span class="meta"><span class="name">Lumen Labs</span><span class="role">Product Designer</span></span><span class="status s-offer">Offer</span></li>
-              <li class="app" id="app-halcyon"><span class="logo">H</span><span class="meta"><span class="name">Halcyon</span><span class="role">Data Analyst</span></span><span class="status s-rejected">Rejected</span></li>
-            </ul>
-            <pre class="json" aria-hidden="true"></pre>
-          </div>
+        <div class="demo" data-reveal style="--d:1">
+          <ul class="reel mails" aria-label="Emails">
+            <li class="mail behind" data-off="2" style="--at:-2"><span class="from">no-reply@hire.lever.co</span><span class="subj">Fabrikam wants to <span class="key lit">interview</span> you</span></li>
+            <li class="mail behind" data-off="1" style="--at:-1"><span class="from">support@hackerrank.com</span><span class="subj">Your Northwind <span class="key lit">coding assessment</span></span></li>
+            <li class="mail" data-off="0" style="--at:0"><span class="from">notifications@ashbyhq.com</span><span class="subj">Your <span class="key lit">offer</span> from Lumen Labs</span></li>
+            <li class="mail ahead" data-off="1" style="--at:1"><span class="from">wingtip@myworkday.com</span><span class="subj"><span class="key">Interview times</span> for Wingtip</span></li>
+            <li class="mail ahead" data-off="2" style="--at:2"><span class="from">no-reply@greenhouse-mail.io</span><span class="subj">Northwind wants to <span class="key">interview</span> you</span></li>
+          </ul>
+          <div class="pipe" aria-hidden="true"><div class="pipe-core"><span class="logo-mark"></span></div></div>
+          <ul class="reel apps" aria-label="Applications">
+            <li class="app behind" data-off="2" style="--at:-2"><span class="slot"><span class="status s-rejected">Rejected</span></span><span class="meta"><span class="name">Halcyon</span><span class="role">Data Analyst</span></span></li>
+            <li class="app behind" data-off="1" style="--at:-1"><span class="slot"><span class="status s-interview">Interview</span></span><span class="meta"><span class="name">Fabrikam</span><span class="role">Backend Engineer</span></span></li>
+            <li class="app" data-off="0" style="--at:0"><span class="slot"><span class="status s-offer">Offer</span></span><span class="meta"><span class="name">Lumen Labs</span><span class="role">Product Designer</span></span></li>
+            <li class="app ahead" data-off="1" style="--at:1"><span class="slot"><span class="status s-oa">Assessment</span></span><span class="meta"><span class="name">Northwind</span><span class="role"><span class="due">Due Oct 30</span>Software Engineer Intern</span></span></li>
+            <li class="app ahead" data-off="2" style="--at:2"><span class="slot"><span class="status s-applied">Applied</span></span><span class="meta"><span class="name">Wingtip</span><span class="role">Marketing Associate</span></span></li>
+          </ul>
+          <svg class="trail" aria-hidden="true"></svg>
         </div>
       </div>
     </section>

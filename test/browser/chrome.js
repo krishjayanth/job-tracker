@@ -59,7 +59,7 @@ export async function launch() {
   return {
     // A new tab at `url`. `problems` collects what went wrong on it: errors thrown, errors
     // logged, and anything nuj itself failed to serve.
-    async open(url, { width = 1280, height = 900 } = {}) {
+    async open(url, { width = 1280, height = 900, motion = 'no-preference' } = {}) {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const problems = [];
@@ -75,7 +75,8 @@ export async function launch() {
       });
       const cmd = (method, params) => send(method, params, sessionId);
       await Promise.all([cmd('Runtime.enable'), cmd('Network.enable'), cmd('Page.enable'),
-        cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })]);
+        cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+        cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] })]);
       await cmd('Page.navigate', { url });
       const evaluate = async expression => {
         const r = await cmd('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
