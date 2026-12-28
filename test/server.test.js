@@ -185,6 +185,36 @@ test('a job description becomes a finished resume, saved, downloaded and linked 
   await call('DELETE', `/api/applications/${applied}`);
 });
 
+test('a resume is only made from the version that was chosen, never another in its place', async () => {
+  const posting = 'Fabrikam is hiring a Data Intern to work on SQL and Python pipelines with a small team.';
+  await call('POST', '/api/insights/consent', { allow: true });
+  const page = (await call('GET', '/api/resume')).body;
+  const gone = page.versions.find(v => v.id !== page.insights.currentId);
+  const { removed } = (await call('DELETE', `/api/resume/${gone.id}`)).body;
+  const before = (await call('GET', '/api/resume')).body;
+  for (const versionId of [gone.id, 'never-there', '', null, 7]) {
+    const r = await call('POST', '/api/tailored', { posting, versionId });
+    assert.equal(r.status, 409, String(versionId));
+    assert.match(r.body.error, /Choose another/);
+    assert.equal(r.body.versionGone, true);
+  }
+  const after = (await call('GET', '/api/resume')).body;
+  assert.deepEqual(after.tailor.list, before.tailor.list, 'nothing was saved');
+  assert.deepEqual(after.ai, before.ai, "and none of today's runs was used");
+
+  const made = await call('POST', '/api/tailored', { posting });
+  assert.equal(made.status, 202);
+  let record;
+  for (let i = 0; i < 100; i++) {
+    record = (await call('GET', `/api/tailored/${made.body.id}`)).body;
+    if (record.state !== 'working') break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(record.versionId, page.insights.currentId, 'with none named, the current one');
+  await call('DELETE', `/api/tailored/${made.body.id}`);
+  await call('POST', '/api/resume', removed); // Undo
+});
+
 test('deleting a version says where its applications go', async () => {
   const { body: page } = await call('GET', '/api/resume');
   const oldest = page.versions[0];

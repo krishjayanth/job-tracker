@@ -149,7 +149,7 @@ async function api(method, url, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     noteError(`${method} ${url} → ${res.status} ${data.error || res.statusText}`);
-    throw new ApiError(data.error || res.statusText);
+    throw Object.assign(new ApiError(data.error || res.statusText), { data });
   }
   return data;
 }
