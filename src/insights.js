@@ -135,7 +135,11 @@ export function personOf(text) {
     for (const m of line.match(/\+?\d[\d\s().-]{6,}\d/g) ?? []) {
       const digits = m.replace(/\D/g, '');
       const years = /^(?:(?:19|20)\d\d){2}$/.test(digits);
-      if (!years && digits.length >= 8 && digits.length <= 15) details.add([...digits].join('[\\s().-]*'));
+      if (!years && digits.length >= 8 && digits.length <= 15) {
+        const spaced = d => [...d].join('[\\s().-]*');
+        // The country code may be left off.
+        details.add(digits.length > 10 ? `(?:\\+?${spaced(digits.slice(0, -10))}[\\s().-]*)?${spaced(digits.slice(-10))}` : spaced(digits));
+      }
     }
   }
   for (const d of [...details].slice(0, 20)) add(d, '[contact]');
