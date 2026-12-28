@@ -13,8 +13,34 @@ let resumeShowAll = {}; // what you've opened ("Acted on or set aside"), kept ac
 // Live updates arrive often during a sync. Redrawing the page each time would drop your
 // place (focus, what you'd opened), so it only redraws when something actually changed.
 let resumeJson = '';
-async function loadResume() {
+// One at a time, like load(): asked for while one is running, it runs once more after it, so an
+// older answer never lands on top of a newer one.
+let resumeLoading = null, resumeLoadAgain = null;
+function loadResume() {
+  if (resumeLoading) {
+    resumeLoadAgain ??= resumeLoading.catch(() => {}).then(() => { resumeLoadAgain = null; return loadResume(); });
+    return resumeLoadAgain;
+  }
+  resumeLoading = fetchResume().finally(() => { resumeLoading = null; });
+  return resumeLoading;
+}
+// The tracker changed. A finished tailored resume that's open shows nothing from the tracker but
+// whether its application is there, so a sync going on doesn't fetch the page again and again:
+// it's marked out of date instead, and fetched on the way back to the rest of the page. One
+// that's still being made is always fetched, in case news of it was missed. `loaded`: the
+// load() of the tracker that this change set off.
+let resumeStale = false;
+function resumeOutOfDate(loaded) {
+  if (resumeTab !== 'tailor' || !tailorOpen || tailorRecord?.id !== tailorOpen || tailorRecord.state !== 'ready') return loadResume();
+  resumeStale = true;
+  return loaded.then(() => {
+    const linked = state.applications.some(a => a.id === tailorRecord?.applicationId);
+    if (tailorOpen && linked !== Boolean($('#resume-body [data-tailor-app-open]'))) renderResume();
+  });
+}
+async function fetchResume() {
   let data;
+  resumeStale = false;
   try {
     data = await api('GET', '/api/resume');
     // Showing an older version in the preview: lay that one out instead.
@@ -23,11 +49,17 @@ async function loadResume() {
       else reviewId = null;
     }
     if (tailorOpen) {
-      if (data.tailor.list.some(t => t.id === tailorOpen)) data.tailored = await api('GET', `/api/tailored/${tailorOpen}`);
+      if (data.tailor.list.some(t => t.id === tailorOpen)) {
+        // The open one is only fetched again when the list says it has changed.
+        const listed = JSON.stringify(data.tailor.list.find(t => t.id === tailorOpen));
+        data.tailored = tailorRecord?.id === tailorOpen && tailorListed === listed ? tailorRecord : await api('GET', `/api/tailored/${tailorOpen}`);
+        tailorListed = listed;
+      }
       else tailorOpen = null;
     }
   } catch (err) {
     resumeJson = '';
+    tailorRecord = null; // the next change tries again
     $('#resume-body').innerHTML = `<p class="resume-error">${icon('alert')}${esc(err.message)}</p>`;
     return;
   }
