@@ -122,8 +122,9 @@ async function runDemo(demo) {
   const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
   const makePill = stage => el('span', `status s-${stage}`, LABELS[stage]);
   const setDue = (row, due) => {
-    row.querySelector('.due')?.remove();
-    if (due) row.querySelector('.role').prepend(el('span', 'due', `Due ${due}`));
+    const role = row.querySelector('.role');
+    role.textContent = COMPANIES.find(c => c.name === row.querySelector('.name').textContent).role;
+    if (due) role.prepend(el('span', 'due', `Due ${due}`), ' ');
   };
   const makeMail = n => {
     const { from, subject } = emailAt(n);
@@ -231,6 +232,7 @@ async function runDemo(demo) {
 
     // Those words lift off and are drawn in behind nuj, while the right application comes round.
     const words = el('span', 'token words', key.textContent);
+    words.setAttribute('aria-hidden', 'true'); // the lists already say it
     demo.append(words);
     const hub = centre(core);
     // Long phrases shrink more, so whatever arrives is small enough to be hidden by the core.
@@ -253,6 +255,7 @@ async function runDemo(demo) {
     slot.append(pill);
     const token = makePill(stage);
     token.classList.add('token');
+    token.setAttribute('aria-hidden', 'true');
     demo.append(token);
     play(old, { opacity: [1, 0], transform: ['none', 'scale(.85)'] }, { duration: 200, delay: 120, easing: 'ease-out' }).then(() => old.remove());
     await travel(token, hub, centre(pill), { colour: `var(--${stage})`, duration: 460, easing: 'cubic-bezier(.3, .5, .2, 1)', sizeAt: t => .3 + .7 * Math.min(1, t / .6) });

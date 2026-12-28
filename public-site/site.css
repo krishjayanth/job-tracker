@@ -251,7 +251,7 @@ h2 { margin: 0; max-width: 15ch; font-size: clamp(2.1rem, 4.6vw, 3.5rem); line-h
 .app .name, .app .role { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app .name { font-size: var(--subject); font-weight: 500; line-height: 1.4; letter-spacing: -.015em; }
 .app .role { color: var(--muted); font-size: .875rem; }
-.app .due { margin-right: .6em; color: var(--text-2); font: .8125rem var(--mono); }
+.app .due { margin-right: .3em; color: var(--text-2); font: .8125rem var(--mono); }
 /* The old status and the new one share this spot while one replaces the other. */
 .slot { display: grid; justify-items: end; }
 .slot > * { grid-area: 1 / 1; }
