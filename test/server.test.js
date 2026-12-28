@@ -211,6 +211,10 @@ test('a resume is only made from the version that was chosen, never another in i
     await new Promise(r => setTimeout(r, 100));
   }
   assert.equal(record.versionId, page.insights.currentId, 'with none named, the current one');
+  // A refused try leaves the one it was meant to replace, and a finished one can't be stopped.
+  assert.equal((await call('POST', '/api/tailored', { posting: 'Too short', replaces: record.id })).status, 400);
+  assert.equal((await call('GET', `/api/tailored/${record.id}`)).body.state, 'ready');
+  assert.equal((await call('POST', `/api/tailored/${record.id}/cancel`)).status, 409);
   await call('DELETE', `/api/tailored/${made.body.id}`);
   await call('POST', '/api/resume', removed); // Undo
 });

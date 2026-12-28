@@ -31,9 +31,10 @@ import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } fro
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, clientFor, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
-import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish } from './src/tailor.js';
+import { inventoryOf, entryKey, entryFor } from './src/tailor.js';
 import { filesFor, forgetFiles } from './src/tailoredfiles.js';
-import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
+import { startTailoring, stopTailoring, settleInterrupted, patchTailored } from './src/tailorjobs.js';
+import { tailoredFor, updateTailored, checkFacts, sectionsKey, tailoredMeta, fileName, applyEdit, cannotStart, takeOn } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
 import { authEnabled, checkAuthConfig, isAllowed, markSignup, openSignup, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
 
@@ -720,6 +721,7 @@ function placedReview(saved, versions, inputHash) {
 }
 
 app.get('/api/resume', async (req, res) => {
+  await settleInterrupted(req.account); // before the runs left are counted
   const { versions, insights, current, inputHash } = await resumePicture(req.account);
   res.json({
     versions: versions.map(versionMeta),
@@ -1121,9 +1123,9 @@ app.post('/api/tailored', async (req, res) => {
   const { versionId } = req.body;
   const version = versionId === undefined ? currentVersion(versions, { timeZone: user.store.db.timeZone }) : versions.find(v => v.id === versionId);
   if (!version) return res.status(409).json({ error: 'The resume version you chose was deleted. Choose another one', versionGone: true });
-  const { list } = await tailoredFor(user.id);
-  if (list.some(t => t.state === 'working')) return res.status(409).json({ error: 'nuj is still making your last one. Wait for it to finish first' });
-  if (list.length >= MAX_TAILORED) return res.status(400).json({ error: `You can keep up to ${MAX_TAILORED} tailored resumes. Delete one you don't need` });
+  // `replaces`: a failed one being tried again.
+  const no = cannotStart(await tailoredFor(user.id), req.body.replaces);
+  if (no) return res.status(no.status).json({ error: no.error });
   const run = await reserveRun(user);
   if (run.error) return res.status(run.status).json({ error: run.error, ai: aiStatus(user, { demo: DEMO }) });
   const now = new Date().toISOString();
@@ -1132,62 +1134,22 @@ app.post('/api/tailored', async (req, res) => {
     company: fields.company || from?.company || '', role: fields.role || from?.role || '', url: fields.url || from?.url || '', posting,
     versionId: version.id, versionName: version.name, applicationId: from?.id ?? null, pagesWanted: req.body.pages === 2 ? 2 : 1,
   };
-  const saved = await updateTailored(user.id, data => {
-    if (data.list.some(t => t.state === 'working')) return { error: 'nuj is still making your last one. Wait for it to finish first' };
-    data.list.push(record);
-  }).catch(async err => { await run.release(); throw err; });
-  if (saved.error) { await run.release(); return res.status(409).json({ error: saved.error }); }
+  const saved = await takeOn(user.id, record, req.body.replaces).catch(async err => { await run.release(); throw err; });
+  if (saved.error) { await run.release(); return res.status(saved.status).json({ error: saved.error }); }
   broadcast(user.id);
   res.status(202).json({ id: record.id, ai: aiStatus(user, { demo: DEMO }) });
-  // The account stays loaded until it's done (see releaseIdleUsers).
-  user.holds++;
-  makeTailored(user, record, version, run)
-    .catch(err => recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' }))
-    .finally(() => { user.holds--; });
+  startTailoring(user, record, version, run, { demo: DEMO, notify: () => broadcast(user.id, 'tailored') }).then(made => {
+    const a = made && user.store.applications.find(x => x.id === record.applicationId);
+    if (a) { a.tailoredId = record.id; user.store.save(); }
+    broadcast(user.id); // its application, or the run it gave back, shows on other pages too
+  });
 });
 
-// Change one tailored resume, if it's still there (it may have been deleted meanwhile).
-const patchTailored = (userId, id, fn) => updateTailored(userId, async data => {
-  const t = data.list.find(x => x.id === id);
-  if (!t) return { error: 'That tailored resume was deleted', status: 404 };
-  const result = await fn(t);
-  return result?.error ? result : { record: t };
+// Stop one that's being made.
+app.post('/api/tailored/:id/cancel', async (req, res) => {
+  if (!await stopTailoring(req.account.id, req.params.id)) return res.status(409).json({ error: "That one isn't being made any more" });
+  res.json({ ok: true, ai: aiStatus(req.account, { demo: DEMO }) });
 });
-
-async function makeTailored(user, record, version, run) {
-  const step = async name => { await patchTailored(user.id, record.id, t => { t.step = name; }); broadcast(user.id, 'tailored'); };
-  try {
-    const { facts, keep, sections: read } = await tailoredFor(user.id);
-    const hash = sectionsKey(version.text);
-    let sections = read[hash] ?? null;
-    if (!sections && !DEMO) {
-      // Read once for each resume; nuj's own rules do if the AI can't.
-      sections = (await structureResume(version.text, { client: await aiClient(user) }).catch(() => null))?.sections ?? null;
-      if (sections) await rememberSections(user.id, hash, sections);
-    }
-    const inv = inventoryOf({ text: version.text, sections, facts, keep });
-    const job = { posting: record.posting, company: record.company, role: record.role };
-    let steps = Promise.resolve();
-    const checked = DEMO ? demoTailored(inv, job) : await writeTailored(inv, job, { client: await aiClient(user), onStep: name => { steps = steps.then(() => step(name)); } });
-    await steps;
-    await step('fitting');
-    const done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
-    const { checks } = await filesFor(user.id, { ...record, ...done });
-    const result = await patchTailored(user.id, record.id, t => {
-      Object.assign(t, done, { checks, state: 'ready', step: null, updatedAt: new Date().toISOString(), company: t.company || checked.company, role: t.role || checked.role });
-    });
-    const a = result.record && user.store.applications.find(x => x.id === record.applicationId);
-    if (a) { a.tailoredId = record.id; changed(user); }
-  } catch (err) {
-    await run.release();
-    // Messages from ask() are written for the person; anything else is nuj's own fault.
-    const known = /^The AI/.test(err.message);
-    if (!known) recordError('insights', err, { userId: user.id, detail: 'Tailoring a resume' });
-    await patchTailored(user.id, record.id, t => Object.assign(t, { state: 'failed', step: null, error: known ? err.message : "nuj couldn't put this one together. Try again" }) && undefined);
-    broadcast(user.id); // the run it gave back shows on other pages too
-  }
-  broadcast(user.id, 'tailored');
-}
 
 const findTailored = async req => (await tailoredFor(req.account.id)).list.find(t => t.id === req.params.id);
 
@@ -1234,6 +1196,7 @@ app.patch('/api/tailored/:id', async (req, res) => {
 
 app.delete('/api/tailored/:id', async (req, res) => {
   const user = req.account;
+  await stopTailoring(user.id, req.params.id); // nothing more is sent for one that's gone
   const result = await updateTailored(user.id, data => {
     const at = data.list.findIndex(t => t.id === req.params.id);
     if (at < 0) return { error: 'That tailored resume was already deleted' };
