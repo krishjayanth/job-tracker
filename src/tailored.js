@@ -10,6 +10,7 @@ import { getKv, setKv, deleteKv } from './store.js';
 import { loose } from './ai.js';
 import { PLACEHOLDER } from './claims.js';
 import { fitDoc, restoreCut, takeOut } from './resumefile.js';
+import { forgetFiles } from './tailoredfiles.js';
 
 export const MAX_TAILORED = 60;
 export const MAX_FACTS = 150;
@@ -51,13 +52,16 @@ export function updateTailored(userId, fn) {
 
 // Let go of an idle account's (see releaseIdleUsers); read back when next needed.
 export function releaseTailored(userId) {
-  if (!chains.has(userId)) cache.delete(userId);
+  if (chains.has(userId)) return;
+  cache.delete(userId);
+  forgetFiles(userId);
 }
 
 export async function forgetTailored(userId) {
   await chains.get(userId);
   cache.delete(userId);
   chains.delete(userId);
+  forgetFiles(userId);
   await deleteKv(key(userId));
 }
 
