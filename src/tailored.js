@@ -130,8 +130,12 @@ export async function applyEdit(record, { op, id, text, value } = {}) {
     if (!clean) return { error: 'Write the line first, or take it out' };
     if (clean.length > MAX_EDIT) return { error: `Keep a line under ${MAX_EDIT} characters` };
     if (PLACEHOLDER.test(clean)) return { error: 'Fill in the [ ] with your real number, or take it out' };
-    if (clean !== at.b.text) Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
-    delete at.b.unread; // theirs now, not the AI's
+    if (clean !== at.b.text) {
+      Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
+      // Theirs now, not the AI's.
+      delete at.b.unread;
+      delete at.b.triedUnread;
+    }
   } else if (op === 'original') {
     const at = find(id);
     if (!at?.b.was) return { error: "There's no earlier wording for that line" };

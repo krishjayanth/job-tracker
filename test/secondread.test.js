@@ -94,6 +94,29 @@ test('a line it calls dishonest without saying why goes back to your own words',
   assert.equal(lines()[1].text, 'Fixed 12 bugs reported by users');
 });
 
+test("a line it only ever calls dishonest goes back, even when the answer isn't a clear one", async () => {
+  const { record, lines } = await made(bs => ({ bullets: [
+    { id: bs[0].id, honest: false, problem: 'More than it says', text: '' },
+    { ...fine(bs[1]), honest: false }, { ...fine(bs[1]), honest: false }, fine(bs[2]),
+  ] }));
+  assert.deepEqual(lines().map(b => b.state), ['heldback', 'heldback', 'rewritten']);
+  assert.match(lines()[0].why, /More than it says/);
+  assert.equal(record.proofread.state, 'incomplete');
+});
+
+test('saving a line without changing it is not reading it, and your own words are never marked', async () => {
+  const { record, lines } = await made(() => ({ bullets: [] }));
+  const { id, text } = lines()[0];
+  await applyEdit(record, { op: 'edit', id, text });
+  assert.equal(lines()[0].unread, true);
+  await applyEdit(record, { op: 'original', id });
+  await applyEdit(record, { op: 'edit', id, text: 'Cut API calls with Redis' });
+  await applyEdit(record, { op: 'original', id });
+  await applyEdit(record, { op: 'rewrite', id });
+  assert.equal(lines()[0].text, 'Cut API calls with Redis');
+  assert.ok(!lines()[0].unread);
+});
+
 test('once the skipped lines are your own words the check passes, and bringing one back undoes that', async () => {
   const { record, lines } = await made(bs => ({ bullets: bs.slice(0, 2).map(fine) }));
   const second = async () => (await buildFiles(record)).checks.find(c => c.id === 'second').status;

@@ -473,15 +473,22 @@ export async function proofread(checked, inv, { client } = {}) {
   return applyProof(out, places);
 }
 
+// A line the second read won't stand behind, back in the person's own words.
+function holdBack(b, problem) {
+  const back = b.sources.find(s => !s.fact) ?? b.sources[0];
+  return { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(problem, 200) || 'it said more than your resume does' };
+}
+
 // What the second read said, checked the same way as the first. A line it calls dishonest
 // and can't put right goes back to the person's own words. An answer only counts when it's the
 // one answer for a line that was asked about: two for the same line could disagree, and an ID
 // that wasn't given isn't about anything. Returns the coverage (see proofread).
 export function applyProof(out, places) {
   const wanted = new Set(places.filter(({ b }) => b.state !== 'same').map(({ b }) => b.id));
-  const answers = new Map(), twice = new Set();
+  const answers = new Map(), twice = new Set(), kinder = new Set();
   let foreign = 0;
   for (const a of list(out?.bullets)) {
+    if (wanted.has(a?.id) && a.honest !== false) kinder.add(a.id);
     if (!wanted.has(a?.id)) foreign++;
     else if (answers.has(a.id)) twice.add(a.id);
     else answers.set(a.id, a);
@@ -492,7 +499,8 @@ export function applyProof(out, places) {
     if (!wanted.has(b.id)) continue;
     const a = answers.get(b.id);
     if (!clear(a)) {
-      if (b.state !== 'heldback') e.bullets[i] = { ...b, unread: true };
+      // Not a clear answer, but all it said was that the line isn't honest: that's still acted on.
+      if (b.state !== 'heldback') e.bullets[i] = a && !kinder.has(b.id) ? holdBack(b, a.problem) : { ...b, unread: true };
       continue;
     }
     read++;
@@ -504,8 +512,7 @@ export function applyProof(out, places) {
       const { tried, ...rest } = b;
       e.bullets[i] = judge({ ...rest, text, was: b.sources.find(s => !s.fact)?.text ?? null, bold: b.bold }, context);
     } else if (a.honest === false && b.state !== 'heldback') {
-      const back = b.sources.find(s => !s.fact) ?? b.sources[0];
-      e.bullets[i] = { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(a.problem, 200) || 'it said more than your resume does' };
+      e.bullets[i] = holdBack(b, a.problem);
     }
   }
   return { state: read === wanted.size ? 'complete' : 'incomplete', asked: wanted.size, read, ...(twice.size && { twice: twice.size }), ...(foreign && { foreign }) };
