@@ -120,8 +120,8 @@ function tailorRecordHtml(t) {
   if (t.state === 'failed') {
     return `<section class="panel">${head()}
       <p class="resume-error">${icon('alert')}${esc(t.error)}</p>
-      <div class="job-actions"><button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>
-        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">It didn't use one of today's runs.</span></div></section>`;
+      <div class="job-actions">${canTailor() ? '<button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>' : ''}
+        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">It didn't use one of today's runs.${canTailor() ? '' : ' To try again, add your resume first.'}</span></div></section>`;
   }
   const applied = state.applications.some(a => a.id === t.applicationId);
   return `
@@ -141,8 +141,8 @@ function tailorRecordHtml(t) {
           ${checksHtml(t)}
         </div>
         <div class="tailor-preview">
-          <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. The same words are under Read it as text."></div>
           <details class="tl-passed tailor-text" data-keep-open="text" ${resumeShowAll.text ? 'open' : ''}><summary>Read it as text${icon('chevron')}</summary>${tailorTextHtml(t.doc)}</details>
+          <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. The same words are under Read it as text."></div>
         </div>
         <div class="tailor-side">
           ${requirementsHtml(t)}

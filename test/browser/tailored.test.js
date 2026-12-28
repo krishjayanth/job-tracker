@@ -51,7 +51,7 @@ test('on a phone the checks come before the preview, and nothing runs off the si
 });
 
 test('it can be opened, read and changed with a keyboard alone', async () => {
-  const page = await chrome.open(`${BASE}/#/resume`);
+  const page = await chrome.open(`${BASE}/#/resume`, { width: 1366, height: 650 }); // a laptop's height
   await page.until(shows('[data-tailor-open]'));
   await tabTo(page, '[data-tailor-open]');
   await page.press('Enter');
@@ -59,6 +59,7 @@ test('it can be opened, read and changed with a keyboard alone', async () => {
   // Beside each other on a wide screen, with the checks still first in order.
   assert.ok(await page.evaluate(`Math.abs(${top('.tailor-first')} - ${top('.tailor-preview')}) < 2`));
   await tabTo(page, '.tailor-text summary');
+  assert.ok(await page.evaluate(`(r => r.top >= 0 && r.bottom <= innerHeight)(document.activeElement.getBoundingClientRect())`), 'what has the focus can be seen');
   await page.press('Enter');
   const { doc } = await call('GET', `/api/tailored/${id}`);
   const words = await page.evaluate(`document.querySelector('.tailor-words').innerText`);
@@ -94,6 +95,10 @@ test('with every version deleted, saved ones can still be opened, changed and do
   await page.evaluate(`document.querySelector('[data-tailor-op="remove"]').click()`);
   await page.until(shows('[data-tailor-op="undo"]'), 'it can be changed');
   assert.equal((await fetch(`${BASE}/api/tailored/${id}/docx`)).status, 200);
+  // One that failed can't be tried again yet, so it doesn't offer to (it would only be lost).
+  assert.ok(await page.evaluate(`!tailorRecordHtml({ ...tailorRecord, state: 'failed', error: 'x' }).includes('data-tailor-retry')`));
+  // In an application's panel it's still there to download.
+  assert.ok(await page.evaluate(`fitFieldHtml({ id: 'a', tailoredId: 'b' }).includes('/api/tailored/b/pdf') && fitFieldHtml({ id: 'a' }) === ''`));
   // Without the AI either, as on a server with no key.
   await page.evaluate(`tailorOpen = null; resume.ai.available = false; resume.versions = []; renderResume()`);
   assert.ok(await page.evaluate(shows('[data-tailor-open]')));

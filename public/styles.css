@@ -2113,7 +2113,10 @@ p.nudge { margin: 0 0 14px; }
    readers; with room for two columns it sits beside the preview instead. */
 .tailor-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); grid-template-rows: auto 1fr; gap: 28px 32px; align-items: start; }
 .tailor-grid > .tailor-side { grid-column: 2; }
-.tailor-preview { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 80px; display: grid; gap: 14px; min-width: 0; }
+/* The pages follow you down the changes; the text over them doesn't, since it can be taller
+   than the window. */
+.tailor-preview { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; min-width: 0; }
+.tailor-text { margin-bottom: 14px; }
 .tailor-words { margin-top: 12px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .tailor-words p { margin: 0 0 4px; }
 .tailor-words h3 { margin: 16px 0 6px; font-size: 13.5px; font-weight: 600; }
@@ -2121,7 +2124,7 @@ p.nudge { margin: 0 0 14px; }
 .tailor-words ul { margin: 4px 0 8px; padding-left: 18px; }
 .tl-sources { font-size: 13px; color: var(--muted); }
 .tl-sources ul { margin: 2px 0 0; padding-left: 16px; }
-.tailor-page { display: grid; gap: 12px; min-height: 200px; }
+.tailor-page { position: sticky; top: 80px; display: grid; gap: 12px; min-height: 200px; }
 .tailor-page img { display: block; width: 100%; aspect-ratio: 612 / 792; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--border); }
 .tailor-page:empty::before { content: ""; aspect-ratio: 612 / 792; border-radius: 6px; background: var(--surface-2); }
 .tailor-side { display: grid; gap: 28px; min-width: 0; }
@@ -2181,7 +2184,7 @@ p.nudge { margin: 0 0 14px; }
 @media (max-width: 1100px) {
   .tailor-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .tailor-grid > .tailor-side, .tailor-preview { grid-column: 1; grid-row: auto; }
-  .tailor-preview { position: static; }
+  .tailor-page { position: static; }
 }
 @media (max-width: 760px) {
   .tailor-fields { grid-template-columns: 1fr 1fr; }

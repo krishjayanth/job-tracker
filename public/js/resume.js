@@ -1344,7 +1344,8 @@ function fitHtml(fit) {
 }
 
 function fitFieldHtml(a) {
-  if (!state.ai?.available || !state.resumes?.length) return '';
+  // The resume made for this job stays here, whatever is left to check or make another with.
+  if (!state.ai?.available || !state.resumes?.length) return a.tailoredId ? `<div class="field wide fit-field">${tailorFieldHtml(a)}</div>` : '';
   return `
     <div class="field wide fit-field">
       <div class="fit-head">
