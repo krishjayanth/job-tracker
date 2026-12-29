@@ -149,7 +149,7 @@ test('a job description becomes a finished resume, saved, downloaded and linked 
   await call('POST', '/api/insights/consent', { allow: true });
   assert.equal((await call('POST', '/api/tailored', { posting: 'Too short' })).status, 400);
   assert.equal((await call('POST', '/api/tailored', { posting, url: 'javascript:alert(1)' })).status, 400);
-  assert.equal((await call('PUT', '/api/facts', { facts: [{ text: 'Presented Campus Market to 40 students', about: 'Campus Market', always: true }], keep: [] })).status, 200);
+  assert.equal((await call('PUT', '/api/facts', { facts: [{ text: 'Presented Campus Market to 40 students', about: 'Campus Market', always: true }], keep: [], rev: before.tailor.rev })).status, 200);
 
   const made = await call('POST', '/api/tailored', { posting, company: 'Contoso', role: 'Platform Intern' });
   assert.equal(made.status, 202);
@@ -175,7 +175,9 @@ test('a job description becomes a finished resume, saved, downloaded and linked 
   assert.equal((await call('PATCH', `/api/tailored/${id}`, { op: 'remove', id: line.id })).status, 200);
   assert.equal((await call('GET', `/api/tailored/${id}`)).body.canUndo, true);
 
-  const applied = (await call('POST', `/api/tailored/${id}/application`)).body.id;
+  const both = await Promise.all([1, 2, 3].map(() => call('POST', `/api/tailored/${id}/application`)));
+  const applied = both[0].body.id;
+  assert.deepEqual(both.map(r => r.body.id), [applied, applied, applied], 'however often it is asked, the same one');
   assert.equal((await call('POST', `/api/tailored/${id}/application`)).body.id, applied, 'only added once');
   const app = async () => (await call('GET', '/api/state')).body.applications.find(a => a.id === applied);
   assert.deepEqual([(await app()).company, (await app()).tailoredId, (await app()).resumeId], ['Contoso', id, before.insights.currentId]);
@@ -183,6 +185,24 @@ test('a job description becomes a finished resume, saved, downloaded and linked 
   assert.equal((await app()).tailoredId, undefined);
   assert.equal((await call('GET', `/api/tailored/${id}/pdf`)).status, 404);
   await call('DELETE', `/api/applications/${applied}`);
+});
+
+test("a tab that hasn't seen the latest facts can't save its old list over them", async () => {
+  const start = (await call('GET', '/api/resume')).body.tailor;
+  const mine = { facts: [...start.facts, { text: 'From the first tab', about: '' }], keep: start.keep, rev: start.rev };
+  const first = await call('PUT', '/api/facts', mine);
+  assert.equal(first.status, 200);
+  for (const rev of [start.rev, undefined]) {
+    const stale = await call('PUT', '/api/facts', { facts: [...start.facts, { text: 'From the second tab', about: '' }], keep: start.keep, rev });
+    assert.equal(stale.status, 409);
+    assert.ok(stale.body.current.facts.some(f => f.text === 'From the first tab'));
+    assert.equal(stale.body.current.rev, first.body.rev);
+  }
+  // The page makes its change to the newer list: both are kept.
+  const { current } = (await call('PUT', '/api/facts', { ...mine, rev: 'old' })).body;
+  const again = await call('PUT', '/api/facts', { ...current, facts: [...current.facts, { text: 'From the second tab', about: '' }] });
+  assert.deepEqual(again.body.facts.slice(-2).map(f => f.text), ['From the first tab', 'From the second tab']);
+  await call('PUT', '/api/facts', { facts: start.facts, keep: start.keep, rev: again.body.rev });
 });
 
 test('a resume is only made from the version that was chosen, never another in its place', async () => {
@@ -211,8 +231,26 @@ test('a resume is only made from the version that was chosen, never another in i
     await new Promise(r => setTimeout(r, 100));
   }
   assert.equal(record.versionId, page.insights.currentId, 'with none named, the current one');
+  // A refused try leaves the one it was meant to replace, and a finished one can't be stopped.
+  assert.equal((await call('POST', '/api/tailored', { posting: 'Too short', replaces: record.id })).status, 400);
+  assert.equal((await call('GET', `/api/tailored/${record.id}`)).body.state, 'ready');
+  assert.equal((await call('POST', `/api/tailored/${record.id}/cancel`)).status, 409);
   await call('DELETE', `/api/tailored/${made.body.id}`);
   await call('POST', '/api/resume', removed); // Undo
+});
+
+test('only a plain yes or no changes what may be sent, and resumes are never cached', async () => {
+  for (const path of ['/api/insights/consent', '/api/resume/latex-consent']) {
+    for (const body of [{}, { allow: 'false' }, { allow: null }, { allow: 1 }]) assert.equal((await call('POST', path, body)).status, 400);
+  }
+  await call('POST', '/api/insights/consent', { allow: false });
+  assert.equal((await call('GET', '/api/resume')).body.ai.consent, false);
+  await call('POST', '/api/insights/consent', { allow: 'yes' });
+  assert.equal((await call('GET', '/api/resume')).body.ai.consent, false);
+  const { currentId } = (await call('GET', '/api/resume')).body.insights;
+  for (const path of ['/api/resume', `/api/resume/${currentId}`, '/api/tailored/no-such-one']) {
+    assert.equal((await fetch(BASE + path)).headers.get('cache-control'), 'private, no-store', path);
+  }
 });
 
 test('deleting a version says where its applications go', async () => {

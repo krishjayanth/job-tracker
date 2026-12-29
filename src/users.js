@@ -141,6 +141,8 @@ async function adoptSingleUserData(id) {
 // Delete everything kept for a user and cancel their Gmail access at Google.
 export async function deleteUser(id) {
   const user = await getUser(id);
+  // A resume being made right now stops asking the AI (see clientFor).
+  if (user.store.db.insights) user.store.db.insights.consent = null;
   await user.mailbox.stop();
   await user.mailbox.disconnect();
   if (user.apiKey) forgetClient(user.apiKey);

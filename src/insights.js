@@ -90,13 +90,76 @@ export function layoutLines(text) {
   return out;
 }
 
-// Emails, phone numbers, profile links and the person's own name taken out of any text of
-// theirs. `name` is theirs when it's known.
-export function scrub(text, name = '') {
-  let out = String(text ?? '').replace(EMAIL, '[email]').replace(PROFILE, '[link]').replace(PHONE, '[phone]');
-  const who = name.trim();
-  if (who.length > 3) out = out.replace(new RegExp(who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'), '[Name]');
+// Ways to reach someone that are only looked for when taking them out, not when laying a resume
+// out: a phone written with a country code ("+44 20 7946 0958", but not "C++17 2022 - 2023"),
+// any web address, and a street address ("2024 Mount St. Mary's" is a year and a college).
+const PHONE_ABROAD = /(?<![\w+])\+\d(?:[\s().-]*\d){7,14}/g;
+const LINK = /\b(?:https?:\/\/|www\.)[^\s,;|)]+/gi;
+const HOUSE = String.raw`\b(?!(?:19|20)\d\d\b)\d{1,6}[A-Z]?\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w'-]*\s+){1,3}`;
+const FLAT = String.raw`(?:,?\s*(?:Apt|Unit|Suite|#)\.?\s*\w+)?`;
+const STREET = new RegExp(String.raw`${HOUSE}(?:Street|St(?!\.?\s+[A-Z])|Avenue|Ave|Road|Rd|Lane|Ln|Boulevard|Blvd|Parkway|Pkwy)\b\.?${FLAT}`, 'g');
+// These words mean other things too ("12 Data Drive events"), so only at the top of a resume.
+const STREET_ON_TOP = new RegExp(String.raw`${HOUSE}(?:Drive|Dr|Court|Ct|Place|Pl|Terrace|Way|Circle|Cir|Trail|Highway|Hwy)\b\.?${FLAT}`, 'g');
+// A site of their own, by its ending. Tools named like one aren't.
+const SITE = /^(?:www\.)?(?:[a-z\d-]+\.)+(?:com|io|dev|org|me|net|app|co|ai|xyz|tech|site|page|info|edu|design|codes?|studio|online|website|blog|name|us|uk|ca|in|de|fr|eu|au|nz|ie|sg|nl|es|it|ch|se|no|pl|br|jp)(?:\/\S*)?$/i;
+const TOOL = /^(?:asp|ado|vb|ml)\.net$|^(?:socket|draw)\.io$/i;
+const exactly = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+
+// Who a resume is about, from the lines over its first heading: patterns for their name and
+// their own details, to take out wherever else they turn up. However the top is laid out:
+// name alone, name and job title, or everything on one line.
+export function personOf(text) {
+  const lines = String(text ?? '').split('\n');
+  const first = lines.findIndex(l => l.trim());
+  if (first < 0 || HEADING.test(lines[first])) return [];
+  const body = lines.findIndex((l, i) => i >= first && (BULLET.test(l) || HEADING.test(l)));
+  const top = lines.slice(first, body < 0 ? first + 4 : Math.min(body, first + 12)).map(l => l.trim()).filter(Boolean);
+  const out = [];
+  const add = (source, to) => out.push({ re: new RegExp(`(?<![\\p{L}\\p{N}_])${source}(?![\\p{L}\\p{N}_])`, 'giu'), to });
+
+  const name = top[0].split(/\s*[|·•,]\s*|\s+[–—-]\s+|\t/)[0].replace(EMAIL, '').trim();
+  const words = name.split(/\s+/);
+  if (words.length >= 2 && words.length <= 5 && words.every(w => /^\p{Lu}[\p{L}.'’-]*$/u.test(w))) {
+    // With or without what's in the middle ("Sam Q. Example").
+    add(`${exactly(words[0])}(?:\\s+[\\p{L}.'’-]+){0,${Math.max(1, words.length - 2)}}?\\s+${exactly(words.at(-1))}`, '[Name]');
+  } else if (name.length > 3 && !SITE.test(name) && !/\d/.test(name)) add(exactly(name), '[Name]');
+
+  const details = new Set();
+  for (const line of top) {
+    for (const m of line.matchAll(STREET_ON_TOP)) details.add(exactly(m[0].trim()));
+    for (const word of line.replace(EMAIL, ' ').split(/[\s,|·•()<>;]+/)) {
+      const site = word.replace(/^https?:\/\//i, '').replace(/[./]+$/, '');
+      if (SITE.test(site) && !TOOL.test(site)) details.add(exactly(site));
+    }
+    // Their number however it's written further down: "5555550100", "555.555.0100".
+    for (const m of line.match(/\+?\d[\d\s().-]{6,}\d/g) ?? []) {
+      const digits = m.replace(/\D/g, '');
+      const years = /^(?:(?:19|20)\d\d){2}$/.test(digits);
+      if (!years && digits.length >= 8 && digits.length <= 15) {
+        const spaced = d => [...d].join('[\\s().-]*');
+        // The country code may be left off.
+        details.add(digits.length > 10 ? `(?:\\+?${spaced(digits.slice(0, -10))}[\\s().-]*)?${spaced(digits.slice(-10))}` : spaced(digits));
+      }
+    }
+  }
+  for (const d of [...details].slice(0, 20)) add(d, '[contact]');
   return out;
+}
+
+// Emails, phone numbers, links, street addresses and the person's own name and details taken
+// out of any text of theirs. `person`: what personOf found. A town stays: jobs have those too.
+export function scrub(text, person = []) {
+  let out = String(text ?? '').replace(EMAIL, '[email]').replace(PROFILE, '[link]').replace(LINK, '[link]').replace(PHONE, '[phone]').replace(PHONE_ABROAD, '[phone]').replace(STREET, '[address]');
+  for (const { re, to } of person) out = out.replace(re, to);
+  return out;
+}
+// The same for everything inside a list or an object, whatever its fields are called, so a
+// field added later can't be forgotten.
+export function scrubAll(value, person) {
+  if (typeof value === 'string') return scrub(value, person);
+  if (Array.isArray(value)) return value.map(v => scrubAll(v, person));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubAll(v, person)]));
+  return value;
 }
 export const nameOn = text => layoutLines(text).find(l => l.kind === 'name')?.text.trim() ?? '';
 
@@ -104,9 +167,9 @@ export const nameOn = text => layoutLines(text).find(l => l.kind === 'name')?.te
 // review doesn't need to know who you are or how to reach you. The same details further down
 // (a footer, a second page's header) go too.
 export function withoutContact(text) {
-  const name = nameOn(text);
+  const person = personOf(text);
   return layoutLines(text)
-    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : scrub(l.text, name)))
+    .map(l => (l.kind === 'name' ? '[Name]' : l.kind === 'contact' ? '[Contact details]' : scrub(l.text, person)))
     .join('\n');
 }
 
