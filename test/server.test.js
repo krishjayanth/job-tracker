@@ -235,6 +235,20 @@ test('a resume is only made from the version that was chosen, never another in i
   await call('POST', '/api/resume', removed); // Undo
 });
 
+test('only a plain yes or no changes what may be sent, and resumes are never cached', async () => {
+  for (const path of ['/api/insights/consent', '/api/resume/latex-consent']) {
+    for (const body of [{}, { allow: 'false' }, { allow: null }, { allow: 1 }]) assert.equal((await call('POST', path, body)).status, 400);
+  }
+  await call('POST', '/api/insights/consent', { allow: false });
+  assert.equal((await call('GET', '/api/resume')).body.ai.consent, false);
+  await call('POST', '/api/insights/consent', { allow: 'yes' });
+  assert.equal((await call('GET', '/api/resume')).body.ai.consent, false);
+  const { currentId } = (await call('GET', '/api/resume')).body.insights;
+  for (const path of ['/api/resume', `/api/resume/${currentId}`, '/api/tailored/no-such-one']) {
+    assert.equal((await fetch(BASE + path)).headers.get('cache-control'), 'private, no-store', path);
+  }
+});
+
 test('deleting a version says where its applications go', async () => {
   const { body: page } = await call('GET', '/api/resume');
   const oldest = page.versions[0];

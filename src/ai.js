@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import { getKv, setKv } from './store.js';
 import { recordError } from './errors.js';
-import { withoutContact, MIN_GROUP } from './insights.js';
+import { withoutContact, personOf, scrub, MIN_GROUP } from './insights.js';
 import { unsupported, evidenceAt, hasTerm, PLACEHOLDER } from './claims.js';
 
 export const AI_KEY = process.env.OPENAI_API_KEY || '';
@@ -37,6 +37,32 @@ async function openai() {
     client = new OpenAI({ apiKey: AI_KEY, maxRetries: 1, timeout: 90_000 });
   }
   return client;
+}
+
+// The same client for one person's work, which asks `allowed()` before every request, a second
+// try included: a resume takes several over a minute or two, and once someone says nuj may no
+// longer send theirs, nothing more goes. (The library's own retries are off, since it can't ask.)
+export async function clientFor(allowed, given, { waitMs = 800 } = {}) {
+  const c = given ?? await openai();
+  const stillAllowed = () => {
+    if (!allowed()) throw Object.assign(new Error('The AI was stopped, because you no longer allow nuj to send your resume to OpenAI'), { kind: 'consent' });
+  };
+  const create = async request => {
+    for (let tries = 1; ; tries++) {
+      stillAllowed();
+      try {
+        return await c.chat.completions.create(request, { maxRetries: 0 });
+      } catch (err) {
+        const passing = err.status === undefined || [408, 409, 429].includes(err.status) || err.status >= 500;
+        // As long as OpenAI asks for, if that's soon enough to be worth waiting.
+        const header = name => Number(err.headers?.get?.(name) ?? err.headers?.[name]) || 0;
+        const asked = header('retry-after-ms') || header('retry-after') * 1000;
+        if (tries > 1 || !passing || asked > 30_000) throw err;
+        await new Promise(r => setTimeout(r, asked || waitMs));
+      }
+    }
+  };
+  return { chat: { completions: { create } }, stillAllowed };
 }
 
 // ---- the daily limit --------------------------------------------------------------
@@ -130,6 +156,7 @@ export async function ask({ name, schema, system, user: content, client: given, 
       messages: [{ role: 'system', content: system }, { role: 'user', content }],
     });
   } catch (err) {
+    if (err.kind === 'consent') throw err; // the person's choice, not something that went wrong
     recordError('insights', err, { level: err.status === 429 ? 'warning' : 'error', detail: name });
     // `kind` says what went wrong to code that carries on without the answer.
     if (err.status === 429) throw Object.assign(new Error('The AI is busy right now. Try again in a minute'), { kind: 'busy' });
@@ -259,16 +286,19 @@ export function reviewInput({ resumeText, versionName, insights, apps }) {
     applications: g.total, finished: g.counted, movedForward: g.forward, reachedInterview: g.interviews,
     ...(g.counted < MIN_GROUP && { tooFewToCompare: true }),
   });
+  // People name their resumes after themselves.
+  const person = personOf(resumeText);
+  const called = name => scrub(name, person);
   return {
-    currentVersion: versionName,
+    currentVersion: called(versionName),
     resume: withoutContact(resumeText),
     overall: { applications: insights.total, finished: insights.counted, movedForward: insights.forward, reachedInterview: insights.interviews },
     mainKindsOfRole: insights.mainKinds,
-    byVersion: insights.byVersion.map(g => ({ version: g.name, ...rate(g) })),
+    byVersion: insights.byVersion.map(g => ({ version: called(g.name), ...rate(g) })),
     byKindOfRole: insights.byFunction.filter(g => g.counted).map(g => ({ kind: g.key, ...rate(g) })),
     byLevel: insights.byLevel.filter(g => g.counted).map(g => ({ level: g.key, ...rate(g) })),
     // The most recent applications: title, how it went, and which version was sent.
-    applications: apps.slice(0, 60).map(({ role, outcome, version }) => ({ role, outcome, version })),
+    applications: apps.slice(0, 60).map(({ role, outcome, version }) => ({ role, outcome, version: called(version) })),
     jobDescriptions: apps.filter(a => a.posting).slice(0, MAX_POSTINGS)
       .map(a => ({ role: a.role, outcome: a.outcome, text: clip(a.posting, POSTING_CHARS) })),
   };

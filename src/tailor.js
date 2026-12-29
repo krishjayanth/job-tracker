@@ -11,7 +11,7 @@
 // it's made from is never changed. A line that can't be backed up goes back to the person's
 // own wording rather than out.
 import { ask, clip, loose } from './ai.js';
-import { layoutLines, nameOn, scrub } from './insights.js';
+import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
 import { unsupported, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
 import { fitDoc, straggling, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
@@ -70,7 +70,7 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
     if (!projects) out.push(projects = { id: id('s'), title: 'Projects', kind: 'entries', skills: [], entries: [] });
     projects.entries.push(...extra.values());
   }
-  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text };
+  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text, person: personOf(text) };
 }
 
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
@@ -180,14 +180,14 @@ How to write a bullet:
 
 Skills: keep their labels and only skills they list or their facts name. Put the most relevant first and drop the ones that don't matter here.`;
 
-// What's sent: the numbered pieces and the job, with anything that says who the person is
-// taken out.
+// What's sent: the numbered pieces and the job, with anything that says who the person is or
+// how to reach them taken out of every field, skills and dates included.
 export function tailorInput(inv, { posting, company = '', role = '' }) {
-  const clean = s => scrub(s, inv.name);
+  const clean = s => scrub(s, inv.person);
   const titles = new Map(entriesOf(inv).map(({ e }) => [e.id, entryName(e)]));
   return {
     jobDescription: posting, company: company || undefined, role: role || undefined,
-    resume: inv.sections.map(s => (s.kind === 'skills'
+    resume: scrubAll(inv.sections.map(s => (s.kind === 'skills'
       ? { id: s.id, section: s.title, skills: s.skills }
       : {
         id: s.id, section: s.title,
@@ -196,7 +196,7 @@ export function tailorInput(inv, { posting, company = '', role = '' }) {
           ...(inv.keep.has(e.id) && { always: true }), ...(e.fromFacts && { fromFacts: true }),
           bullets: e.bullets.map(b => ({ id: b.id, text: clean(b.text) })),
         })),
-      })),
+      })), inv.person),
     facts: inv.facts.map(f => ({ id: f.ref, about: f.entry ? clean(titles.get(f.entry)) : 'anything', entry: f.entry ?? undefined, text: clean(f.text), ...(f.who === 'team' && { team: true }), ...(f.always && { always: true }) })),
   };
 }
@@ -458,9 +458,9 @@ export async function proofread(checked, inv, { client } = {}) {
   const loners = new Set(await straggling(checked.doc));
   const places = checked.doc.sections.filter(s => s.kind !== 'skills').flatMap(s => s.entries.flatMap(e => e.bullets.map((b, i) => ({ e, b, i }))));
   const asked = places.filter(({ b }) => b.state !== 'same').map(({ e, b }) => ({
-    id: b.id, entry: scrub([e.title, e.subtitle, e.tech].filter(Boolean).join(' | '), inv.name),
-    text: scrub(b.tried ?? b.text, inv.name), sources: b.sources.map(s => ({ text: scrub(s.text, inv.name), ...(s.who === 'team' && { team: true }) })),
-    problems: [...(b.why ? [b.why] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
+    id: b.id, entry: scrub([e.title, e.subtitle, e.tech].filter(Boolean).join(' | '), inv.person),
+    text: scrub(b.tried ?? b.text, inv.person), sources: b.sources.map(s => ({ text: scrub(s.text, inv.person), ...(s.who === 'team' && { team: true }) })),
+    problems: [...(b.why ? [scrub(b.why, inv.person)] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
   }));
   if (!asked.length) return { state: 'complete', asked: 0, read: 0 };
   let out;
@@ -528,6 +528,7 @@ export async function writeTailored(inv, job, { client, onStep = () => {} } = {}
   if (!checked.doc.sections.some(s => s.entries?.some(e => e.bullets.length))) throw new Error("The AI's resume didn't come back complete. Try again in a moment");
   onStep('checking');
   checked.proofread = await proofread(checked, inv, { client });
+  client?.stillAllowed?.(); // stopped during the second read: that's a stop, not a read that failed
   // The second read can send two lines back to the same words.
   for (const s of checked.doc.sections) {
     for (const e of s.entries) e.bullets = e.bullets.filter((b, i) => e.bullets.findIndex(x => loose(x.text) === loose(b.text)) === i);
