@@ -65,9 +65,11 @@ function cmdkSources() {
 
 // How well one word matches some text: the start beats the start of a word beats anywhere.
 function wordScore(word, text) {
-  const t = text.toLowerCase();
+  const t = searchable(text);
   if (t.startsWith(word)) return 3;
-  if (new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(t)) return 2;
+  // What follows an apostrophe starts a word too: "reilly" for O'Reilly.
+  const spaced = searchable(text.replace(/['‘’ʼ]/g, ' '));
+  if (new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(spaced)) return 2;
   return t.includes(word) ? 1 : 0;
 }
 // Every word has to match the label or keywords; the label counts double. A single word
@@ -77,7 +79,7 @@ function cmdkScore(item, words) {
   for (const w of words) {
     const s = Math.max(wordScore(w, item.label) * 2, wordScore(w, item.keywords || ''), wordScore(w, item.sub || ''));
     if (s) { total += s; continue; }
-    const letters = words.length === 1 && w.length > 1 && new RegExp([...w].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')).test(item.label.toLowerCase());
+    const letters = words.length === 1 && w.length > 1 && new RegExp([...w].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')).test(searchable(item.label));
     if (!letters) return 0;
     total += .5;
   }
@@ -85,7 +87,7 @@ function cmdkScore(item, words) {
 }
 
 function cmdkFilter() {
-  const words = cmdkInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchable(cmdkInput.value).split(/\s+/).filter(Boolean);
   const { apps, rest } = cmdkSources();
   let items;
   if (!words.length) {

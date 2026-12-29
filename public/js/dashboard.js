@@ -925,22 +925,34 @@ function sortValue(a, key) {
 }
 
 // Search: every word has to appear somewhere in the application (company, role, ID, notes or an email subject).
-const searchText = a => [a.company, a.role, a.jobId, a.notes, ...a.events.map(e => decode(e.subject))].join('\n').toLowerCase();
-const queryWords = () => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+const searchText = a => [a.company, a.role, a.jobId, a.notes, ...a.events.map(e => decode(e.subject))].map(searchable).join('\n');
+const queryWords = () => searchable(query).split(/\s+/).filter(Boolean);
 const matchesQuery = a => {
   const words = queryWords();
   if (!words.length) return true;
   const text = searchText(a);
   return words.every(w => text.includes(w));
 };
+// Where the search words appear in `t`, as [start, end] pairs. A letter can take more or less
+// room once it's made searchable (ß is "ss", an apostrophe nothing), so each one remembers
+// which letter of `t` it came from.
+function matchRanges(t, words) {
+  const whole = searchable(t);
+  if (!words.some(w => whole.includes(w))) return []; // most text: skip going letter by letter
+  let plain = '';
+  const from = [];
+  for (let i = 0; i < t.length; i++) for (const c of searchable(t[i])) { plain += c; from.push(i); }
+  const found = [];
+  for (const w of words) for (let i = plain.indexOf(w); i !== -1; i = plain.indexOf(w, i + 1)) found.push([from[i], from[i + w.length - 1] + 1]);
+  return found;
+}
 // Escape, then mark where the search words appear.
 function hl(text) {
-  const t = String(text ?? '');
+  const t = String(text ?? '').normalize('NFC'); // an accent stored apart from its letter joins it
   const words = queryWords();
   if (!words.length) return esc(t);
-  const lower = t.toLowerCase();
   const hit = new Array(t.length).fill(false);
-  for (const w of words) for (let i = lower.indexOf(w); i !== -1; i = lower.indexOf(w, i + 1)) hit.fill(true, i, i + w.length);
+  for (const [start, end] of matchRanges(t, words)) hit.fill(true, start, end);
   let out = '', i = 0;
   while (i < t.length) {
     let j = i;
@@ -952,10 +964,11 @@ function hl(text) {
 }
 // When the match is only in the notes, show the bit of notes that matched.
 function notesMatch(a, words) {
-  const notes = a.notes || '';
-  if (!words.length || !words.some(w => notes.toLowerCase().includes(w))) return '';
-  if ([a.company, a.role, a.jobId].join(' ').toLowerCase().includes(words[0])) return '';
-  const at = Math.max(0, notes.toLowerCase().indexOf(words.find(w => notes.toLowerCase().includes(w))) - 24);
+  const notes = (a.notes || '').normalize('NFC');
+  const [first] = matchRanges(notes, words);
+  if (!first) return '';
+  if (searchable([a.company, a.role, a.jobId].join(' ')).includes(words[0])) return '';
+  const at = Math.max(0, first[0] - 24);
   return `<div class="match-note">Notes: ${at ? '…' : ''}${hl(notes.slice(at, at + 90))}${notes.length > at + 90 ? '…' : ''}</div>`;
 }
 
