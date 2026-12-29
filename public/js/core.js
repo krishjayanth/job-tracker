@@ -39,6 +39,14 @@ let seen = null; // id -> lastActivity, to highlight rows that change live
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Text as search compares it: accents, apostrophes and capitals don't count, so "nestle" finds
+// Nestlé, and the curly apostrophe a phone types still finds McDonald's. The marks
+// in Japanese or Hindi make a different letter, so they stay. Greek writes its s another way
+// at the end of a word (ς), which counts as the same letter.
+const PLAIN_LETTERS = { ø: 'o', ł: 'l', đ: 'd', æ: 'ae', œ: 'oe', ß: 'ss', ς: 'σ' };
+const searchable = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f'‘’ʼ]/g, '').normalize('NFC')
+  .toLowerCase().replace(/[øłđæœßς]/g, c => PLAIN_LETTERS[c]);
+
 // A company's logo (see src/logos.js), or its first letter when it has none yet, so every
 // company has a mark and names stay lined up.
 const initialOf = name => String(name || '').replace(/^(the)\s+/i, '').match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() || '?';
