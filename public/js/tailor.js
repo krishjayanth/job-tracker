@@ -108,13 +108,14 @@ function tailorRecordHtml(t) {
     return `<section class="panel">${head()}
       <ol class="tailor-steps" role="status" aria-label="Making your resume">${TAILOR_STEPS.map(([, label], i) =>
         `<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}><i aria-hidden="true">${i < at ? icon('check') : ''}</i><span class="${i === at ? 'shimmer' : ''}">${label}</span></li>`).join('')}</ol>
-      <p class="hint">This takes a minute or two. You can leave this page and come back.</p></section>`;
+      <p class="hint">This usually takes a minute or two. You can leave this page and come back.</p>
+      <div class="job-actions"><button class="btn btn-sm btn-quiet" type="button" data-tailor-cancel>Stop</button></div></section>`;
   }
   if (t.state === 'failed') {
     return `<section class="panel">${head()}
       <p class="resume-error">${icon('alert')}${esc(t.error)}</p>
       <div class="job-actions"><button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>
-        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">It didn't use one of today's runs.</span></div></section>`;
+        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">${t.usedRun ? "It used one of today's runs, since the AI had already started." : "It didn't use one of today's runs."}</span></div></section>`;
   }
   const applied = state.applications.some(a => a.id === t.applicationId);
   return `
@@ -198,6 +199,7 @@ function changeHtml(b) {
     <span class="tl-state">${LINE_STATE[b.state]}</span>
     ${changed ? `<p class="fix-from">${esc(b.was)}</p>` : ''}
     <p class="tl-text">${esc(b.text)}</p>
+    ${b.unread ? '<p class="hint">Not read twice: the AI gave no second opinion on this one. Make sure it\'s true.</p>' : ''}
     ${b.state === 'heldback' ? `<p class="hint">The AI wrote “${esc(b.tried)}” but ${esc(b.why)}.</p>` : ''}
     <div class="sg-actions">
       <button class="btn btn-sm btn-quiet" type="button" data-tailor-line-edit="${esc(b.id)}" aria-label="Edit: ${name}">Edit</button>
@@ -312,15 +314,26 @@ function factsTabHtml() {
     </section>` : ''}`;
 }
 
+// Saves one change to My facts or the always-keep list. If they were changed in another tab
+// since this page last looked, the same change is made to the newer list instead, so neither
+// tab's is lost. `change` may run more than once, so it only touches what it's given.
 async function saveFacts(change) {
-  const { facts, keep } = resume.tailor;
-  const next = { facts: structuredClone(facts), keep: [...keep] };
-  change(next);
-  const saved = await api('PUT', '/api/facts', next);
-  Object.assign(resume.tailor, saved);
+  for (let tries = 1; ; tries++) {
+    const { facts, keep, rev } = resume.tailor;
+    const next = { facts: structuredClone(facts), keep: [...keep], rev };
+    try {
+      change(next);
+      Object.assign(resume.tailor, await api('PUT', '/api/facts', next));
+      break;
+    } catch (err) {
+      if (err.data?.current) Object.assign(resume.tailor, err.data.current);
+      if (err.data?.current && tries < 4) continue;
+      if (tries > 1) renderResume(); // shows what the other tab changed
+      throw err;
+    }
+  }
   resumeJson = '';
   await loadResume();
-  return { facts, keep }; // as it was, for Undo
 }
 
 // ---- doing things ----
@@ -373,7 +386,7 @@ $('#view-resume').addEventListener('submit', async e => {
       btn.disabled = true;
       btn.classList.add('busy');
       try {
-        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId });
+        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId, replaces: tailorDraft.replaces });
         state.ai = ai;
         tailorOpen = id;
         tailorDraft = {};
@@ -412,7 +425,14 @@ $('#view-resume').addEventListener('submit', async e => {
       const { who, always } = factDraft;
       const draft = factDraft;
       factDraft = { about: draft.about, other: draft.other, text: '', who: 'me', always: false };
-      await saveFacts(x => x.facts.push(...lines.map(text => ({ about, text, who, always })))).catch(err => { factDraft = draft; throw err; });
+      await saveFacts(x => {
+        for (const text of lines) {
+          // Already there when an earlier try was saved but its answer never arrived.
+          const same = x.facts.find(f => f.about === about && f.text === text.replace(/\s+/g, ' '));
+          if (same) Object.assign(same, { who, always });
+          else x.facts.push({ about, text, who, always });
+        }
+      }).catch(err => { factDraft = draft; throw err; });
       toast(lines.length === 1 ? 'Added the fact' : `Added ${lines.length} facts`);
       $('#ft-text')?.focus();
     } catch (err) { toast(err.message); }
@@ -422,13 +442,18 @@ $('#view-resume').addEventListener('submit', async e => {
 $('#view-resume').addEventListener('change', async e => {
   const { keep, factAlways } = e.target.dataset;
   if (keep === undefined && factAlways === undefined) return;
+  const on = e.target.checked;
   try {
     await saveFacts(x => {
-      if (keep !== undefined) x.keep = e.target.checked ? [...x.keep, keep] : x.keep.filter(k => k !== keep);
-      else x.facts.find(f => f.id === factAlways).always = e.target.checked;
+      if (keep !== undefined) x.keep = on ? [...x.keep, keep] : x.keep.filter(k => k !== keep);
+      else {
+        const fact = x.facts.find(f => f.id === factAlways);
+        if (!fact) throw new Error('That fact was deleted in another tab');
+        fact.always = on;
+      }
     });
   } catch (err) {
-    e.target.checked = !e.target.checked;
+    e.target.checked = !on;
     toast(err.message);
   }
 });
@@ -468,9 +493,16 @@ $('#view-resume').addEventListener('click', async e => {
   if (at('[data-tailor-retry]')) {
     const { posting, company, role, url, versionId, applicationId, pagesWanted } = tailorRecord;
     const { id } = tailorRecord;
-    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted) };
+    // `replaces`: the failed one goes when the new one has started, not before.
+    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted), replaces: id };
     tailorOpen = null;
-    await api('DELETE', `/api/tailored/${id}`).catch(() => {}); // the new one takes its place
+    resumeJson = '';
+    return loadResume();
+  }
+  const cancel = at('[data-tailor-cancel]');
+  if (cancel) {
+    cancel.disabled = true;
+    try { state.ai = (await api('POST', `/api/tailored/${tailorOpen}/cancel`)).ai; } catch (err) { toast(err.message); }
     resumeJson = '';
     return loadResume();
   }
@@ -505,8 +537,13 @@ $('#view-resume').addEventListener('click', async e => {
   const gone = at('[data-fact-delete]');
   if (gone) {
     try {
-      const before = await saveFacts(x => { x.facts = x.facts.filter(f => f.id !== gone.dataset.factDelete); });
-      toast('Deleted the fact', () => saveFacts(x => Object.assign(x, structuredClone(before))));
+      const id = gone.dataset.factDelete;
+      const at = resume.tailor.facts.findIndex(f => f.id === id);
+      const fact = resume.tailor.facts[at];
+      if (!fact) return undefined; // clicked twice: it's already gone
+      await saveFacts(x => { x.facts = x.facts.filter(f => f.id !== id); });
+      // Undo puts back this one fact, not the whole list as it was.
+      toast('Deleted the fact', () => saveFacts(x => { if (!x.facts.some(f => f.id === id)) x.facts.splice(at, 0, fact); }));
     } catch (err) { toast(err.message); }
   }
   return undefined;
