@@ -675,7 +675,7 @@ export async function writeTailored(inv, job, { client, onStep = () => {} } = {}
 const STEADY = ['id', 'title', 'kind'];
 // Bullets end without a full stop, all of them: the person's own words often have one and the
 // rewrites never do, and a page with some of each looks careless. A summary keeps its own.
-const noStop = t => (typeof t === 'string' && !/\b(?:etc|Inc|Ltd|Co|Corp|Jr|Sr|vs|[A-Z])\.$/.test(t) ? t.replace(/(?<!\.)\.$/, '') : t);
+const noStop = t => (typeof t === 'string' && !/\b(?:etc|Inc|Ltd|Co|Corp|Jr|Sr|vs)\.$|(?:\b\p{L}{1,2}\.)+\p{L}\.$/u.test(t) ? t.replace(/(?<!\.)\.$/, '') : t);
 const tidyBullet = ({ context, byAi, ...b }, kind) => (kind === 'text' ? b : {
   ...b, text: noStop(b.text), ...(b.was !== undefined && { was: noStop(b.was) }), ...(b.tried !== undefined && { tried: noStop(b.tried) }), sources: b.sources.map(s => ({ ...s, text: noStop(s.text) })),
 });
@@ -747,6 +747,27 @@ Put right only what is listed, changing as little as you can:
 Say only what the sources say: no new tool, number, result or role, and a team's result stays a team's. One accomplishment a bullet, starting with a strong verb, no semicolon, no full stop at the end, no blanks.`;
 const CAN_MEND = ['pages', 'stubs', 'count', 'joined', 'bullets'];
 
+// Whether a job's bullets still say everything they did, each thing once. `now` are the bullets
+// after the second go, of which `changed` (ids) are new or reworded; `always` are the facts that
+// have to stay.
+function saysTheSame(old, now, changed, always) {
+  if (now.some(b => changed.has(b.id) && b.state === 'heldback')) return false; // the second read turned it down
+  const figures = bs => new Set(bs.flatMap(b => b.text.match(/\d[\d,.]*\d|\d/g) ?? []).map(n => n.replace(/,/g, '')));
+  const has = figures(now);
+  if ([...figures(old)].some(n => !has.has(n))) return false;
+  if (always.some(f => old.some(b => tells(b, f)) && !now.some(b => tells(b, f)))) return false;
+  // How much of what a line rests on it says, by its words.
+  const share = (words, text) => { const said = gist(text); return words.size ? [...words].filter(w => said.has(w)).length / words.size : 1; };
+  for (const b of old) {
+    for (const s of b.sources) {
+      const words = gist(s.text), was = share(words, b.text);
+      if (was >= 0.3 && !now.some(x => share(words, x.text) >= Math.min(0.3, was))) return false;
+    }
+  }
+  // Two lines that share most of their words are one thing said twice.
+  return now.every((b, i) => !changed.has(b.id) || now.every((x, k) => k === i || loose(x.text) !== loose(b.text) && Math.max(share(gist(b.text), x.text), share(gist(x.text), b.text)) < 0.7));
+}
+
 // `record`: what finish() gave, plus `pagesWanted` and its `checks`. Returns a better one with
 // its own checks, or null to keep it.
 export async function mend(record, inv, { client } = {}) {
@@ -803,8 +824,15 @@ export async function mend(record, inv, { client } = {}) {
   if (!changed.size) return null;
   const proof = await proofread({ doc }, inv, { client, only: changed });
   if (proof.state !== 'complete') return null; // nothing goes in that wasn't read twice
-  const before = record.proofread;
-  const next = { ...await finish({ ...record, doc, spare: record.cut, proofread: before }, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
+  // All of a job's changes or none: a line shortened to make room for a new one that then fell
+  // through would lose what it said.
+  let any = false;
+  for (const e of doc.sections.flatMap(s => s.entries).filter(x => x.bullets.some(b => changed.has(b.id)))) {
+    const old = record.doc.sections.flatMap(s => s.entries).find(x => x.id === e.id).bullets;
+    if (saysTheSame(old, e.bullets, changed, promised(inv))) any = true; else e.bullets = structuredClone(old);
+  }
+  if (!any) return null;
+  const next = { ...await finish({ ...record, doc, spare: record.cut }, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
   next.checks = (await buildFiles(next)).checks;
   const rank = { pass: 0, unknown: 1, fail: 2 };
   const was = new Map(record.checks.map(c => [c.id, rank[c.status]]));

@@ -157,6 +157,53 @@ test('a bullet that joined two is split to reach the number set', async () => {
   assert.equal(lines(better, 'Data Club').length, 4, 'and no more than that');
 });
 
+test('a second go never loses, repeats or half-finishes anything', async () => {
+  const FIXED = 'Reduced API calls by 40% with a Redis cache in front of FastAPI services';
+  // Harbor Labs always has a short last line the AI does fix, so something is better each time.
+  const start = async (n, clubLines, facts = []) => {
+    const inv = inventory(n, facts);
+    const labs = entry(inv, 'Harbor Labs'), club = entry(inv, 'Data Club');
+    const r = await made(inv, [{ id: labs.id, bullets: [as([labs.bullets[0].id], STUB)] }, { id: club.id, bullets: clubLines(club.bullets.map(b => b.id)) }]);
+    assert.equal(check(r, 'stubs').status, 'fail');
+    return { inv, r, club, labsId: lines(r, 'Harbor Labs')[0].id, before: lines(r, 'Data Club').map(b => b.text) };
+  };
+  const club = r => lines(r, 'Data Club').map(b => b.text);
+  const JOINED = 'Co-led a campus assistant to 90% accuracy on 179 questions and 37 evaluation tasks';
+  const three = ([a, b, c, d]) => [as([a, b], JOINED), as([c], 'Converted 190 campus pages into 541 passages that people can search'), as([d], 'Shipped a chat page in React that remembers earlier questions')];
+
+  // The new half of a split falls through: the joined line stays whole.
+  const split = await start(4, three);
+  const id = lines(split.r, 'Data Club')[0].id;
+  const half = { id, text: 'Co-led a campus assistant to 90% accuracy across 179 questions' };
+  const b = split.club.bullets.map(x => x.id);
+  const lost = await mend(split.r, split.inv, { client: stand({ bullets: [{ id: split.labsId, text: FIXED }, half], added: [{ entry: split.club.id, sources: [b[1]], text: 'Created 37 evaluation tasks on Kubernetes' }] }, honest) });
+  assert.equal(lines(lost, 'Harbor Labs')[0].text, FIXED, 'the other job still gets its fix');
+  assert.deepEqual(club(lost), split.before);
+
+  // The second read turns a line down: neither its fallback nor a repeat goes in.
+  const refuse = which => asked => ({ bullets: asked.bullets.map(x => (which(x) ? { id: x.id, honest: false, problem: 'Too much', text: x.text } : { id: x.id, honest: true, problem: '', text: x.text })) });
+  const down = await mend(split.r, split.inv, { client: stand({ bullets: [{ id: split.labsId, text: FIXED }, half], added: [{ entry: split.club.id, sources: [b[1]], text: 'Created 37 evaluation tasks for the assistant and its documentation' }] }, refuse(x => /Co-led/.test(x.text))) });
+  assert.deepEqual(club(down), split.before);
+  const again = await mend(split.r, split.inv, { client: stand({ bullets: [{ id: split.labsId, text: FIXED }], added: [{ entry: split.club.id, sources: [b[2]], text: 'Made 541 passages that people can search from 190 campus pages' }] }, honest) });
+  assert.deepEqual(club(again), split.before, 'something the page already says');
+
+  // An always-used fact can't be shortened into needing to be put in again.
+  const FACT = 'Reviewed 90+ pull requests and kept the release notes current for all 14 people on the platform rota';
+  const kept = await start(0, ([a]) => [as([a], 'Co-led a campus assistant to 90% accuracy across 179 questions')], [{ id: 'fact-one1', about: 'Data Club', text: FACT, who: 'me', always: true }]);
+  const factId = lines(kept.r, 'Data Club').find(x => x.text === FACT).id;
+  const record = { ...kept.r, counts: [{ id: kept.club.id, n: 8, name: 'Data Club' }] }; // so its lines are shown to the AI
+  const fact = await mend(record, kept.inv, { client: stand({ bullets: [{ id: kept.labsId, text: FIXED }, { id: factId, text: 'Reviewed 90+ pull requests and kept the release notes current' }], added: [] }, honest) });
+  assert.deepEqual(club(fact), kept.before);
+  assert.equal(new Set(lines(fact, 'Data Club').map(x => x.id)).size, kept.before.length);
+});
+
+test('a capital at the end is not an abbreviation, and a real one keeps its dot', async () => {
+  const own = ['Wrote a compiler in C.', 'Led budget planning for campus R&D.', 'Ran the desk from 9 a.m. to 5 p.m.', 'Moved to the U.S.', 'Sold books, mugs, etc.'];
+  const inv = inventoryOf({ text: `EXPERIENCE\nHarbor Labs Springfield, Illinois\nSoftware Intern June 2026 – August 2026\n${own.map(t => `• ${t}`).join('\n')}`, keep: ['harbor labs software intern'] });
+  const r = await made(inv, []);
+  assert.deepEqual(lines(r, 'Harbor Labs').map(b => b.text), ['Wrote a compiler in C', 'Led budget planning for campus R&D', ...own.slice(2)]);
+});
+
 test('counts are checked, belong to what is always kept, and are part of what two tabs can disagree on', async () => {
   const body = { facts: [], keep: ['Data Club Project Manager'], counts: { 'Data Club Project Manager': 4, Elsewhere: 3 } };
   assert.deepEqual(checkFacts(body).counts, { [CLUB]: 4 });
