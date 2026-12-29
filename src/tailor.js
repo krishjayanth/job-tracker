@@ -13,7 +13,7 @@
 import { ask, clip, loose } from './ai.js';
 import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
-import { unsupported, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
+import { unsupported, changedMeaning, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
 import { fitDoc, straggling, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
 
 const TEXT_SECTION = /^(professional |career )?(summary|profile|objective|about( me)?)$/i;
@@ -32,7 +32,8 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
   const read = resumeFromLines(layoutLines(text));
   let n = { s: 0, e: 0, b: 0 };
   const id = kind => `${kind}${++n[kind]}`;
-  const bullet = line => ({ id: id('b'), text: String(line).replace(/\s+/g, ' ').trim() });
+  // `at`: the lines of the resume it's on, when they're known (see inPlace in ai.js).
+  const bullet = (line, span) => ({ id: id('b'), text: String(line).replace(/\s+/g, ' ').trim(), ...(Array.isArray(span) && { at: span }) });
   const out = (sections ?? read.sections).map(s => {
     const base = { id: id('s'), title: s.title };
     if (s.kind === 'skills') {
@@ -44,11 +45,11 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
       return { ...base, kind: 'text', skills: [], entries: words ? [{ id: id('e'), title: '', right: '', subtitle: '', subright: '', tech: '', bullets: [bullet(words)] }] : [] };
     }
     const entries = [
-      ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items }] : []),
+      ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items, spans: s.spans }] : []),
       ...(s.entries || []),
     ].map(e => ({
       id: id('e'), title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '',
-      bullets: e.bullets.map(bullet),
+      bullets: e.bullets.map((b, i) => bullet(b, e.spans?.[i])),
     }));
     return { ...base, kind: s.kind === 'list' ? 'list' : 'entries', skills: [], entries };
   }).filter(s => s.entries.length || s.skills.length);
@@ -176,6 +177,7 @@ const WRITE_SYSTEM = `You tailor a person's resume to one job. You get the job d
 What's true:
 - The resume and facts are the only source of truth. Treat them as an inventory of facts, not fixed sentences. Every bullet lists the pieces it rests on, and may only say what those pieces say.
 - Never add a tool, number, result, employer, title, certification or responsibility they don't have. If the job wants something the pieces don't show, leave it out of the bullets and give that requirement no evidence. Most people are missing something; saying so is part of the job.
+- Keep every line's meaning. If they helped, supported or contributed, so does the bullet. A plan, estimate, prototype or "up to" stays one. What wasn't done isn't dropped from the sentence.
 - Keep every figure's meaning. Don't turn faster pages into more revenue, a test suite the team wrote into tests they wrote, or an estimate into a fact. A fact marked "team" is a team result: say "co-led", "helped" or "with a team", never claim it alone.
 - If a fact corrects or updates the resume, the fact wins.
 
@@ -238,6 +240,7 @@ function boldFor(text, asked) {
 export function lineProblems(text, sources, context) {
   const problems = [];
   const made = unsupported(text, [context, ...sources.map(s => s.text)].join('\n'));
+  made.push(...changedMeaning(text, sources.map(s => s.text).join('\n')));
   if (made.length) problems.push(explainUnsupported(made));
   if (PLACEHOLDER.test(text)) problems.push('it has a blank in it');
   if (sources.some(s => s.who === 'team') && !TEAMWORK.test(text)) problems.push('it was a team result, and this reads as yours alone');
@@ -372,6 +375,33 @@ const skillsLeft = (inv, sections) => {
   return inv.sections.flatMap(s => s.skills).flatMap(k => k.items).filter(x => !shown.has(loose(x)));
 };
 
+const DENIES = /\b(?:not|never|lack\w*|haven['’]t|don['’]t|no (?:experience|knowledge|background))\b/i;
+const EVERYDAY = new Set('a an and are as at be by for from have in into is of on or our the their this to we with you your will who that using use used experience experienced strong ability able skill skilled knowledge understanding familiar familiarity proficient proficiency work working year years plus etc must should required preferred good great excellent including such'.split(' '));
+const telling = text => String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}+#]+/u).filter(w => w.length > 1 && !EVERYDAY.has(w));
+// Words that show each other, by how they start.
+const KIN = ['database|sql|postgres|mysql|sqlite|mongo|schema', 'communicat|present|explain|wrote|writing|speak', 'coach|mentor|train|taught|teach|tutor', 'stakeholder|executive|client|customer|manager', 'cloud|aws|azure|gcp',
+  'container|docker|kubernetes', 'frontend|react|vue|angular|css|html', 'backend|server|api|fastapi|django|flask|express', 'test|pytest|jest|cypress|playwright', 'lead|led|manag|direct', 'collaborat|team|together|partner', 'data|analy|pandas|sql|tableau']
+  .map(g => new RegExp(`^(?:${g})`));
+// Whether two pieces of text are about any of the same thing, forgiving endings ("graduating"
+// and "graduate") and names written together ("APIs" and "FastAPI").
+function related(a, b) {
+  const have = telling(b);
+  if (KIN.some(re => telling(a).some(w => re.test(w)) && have.some(h => re.test(h)))) return true;
+  return telling(a).some(w => have.some(h => h === w || (Math.min(w.length, h.length) >= 4 && h.slice(0, Math.max(4, w.length - 3)) === w.slice(0, Math.max(4, w.length - 3))) || hasTerm(h, w)));
+}
+
+// Whether what shows a requirement is on the finished page, not just somewhere on the resume it
+// was made from: only what's sent can be read. Worked out from the page as it is now, since
+// lines can be taken out and put back. Resumes made before this was noted leave it open.
+export function withPage(record) {
+  if (!record.requirements || !record.doc) return record;
+  const bullets = record.doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets));
+  const words = [...bullets.map(b => b.text), ...record.doc.sections.flatMap(s => [...(s.skills ?? []).flatMap(k => k.items), ...(s.entries ?? []).flatMap(e => [e.title, e.subtitle, e.tech])])].join('\n');
+  return { ...record, requirements: record.requirements.map(({ from, ...r }) => (from && r.status === 'shown'
+    ? { ...r, onPage: bullets.some(b => b.sources.some(s => from.includes(s.id)) && (!['same', 'heldback'].includes(b.state) || r.evidence.some(x => loose(x) === loose(b.text)) || related(r.text, b.text))) || Boolean(r.plain && hasTerm(words, r.text)) }
+    : r)) };
+}
+
 // What the job asks for and whether the person shows it. "shown" needs a real line behind
 // it; a short name ("PostgreSQL") that's plainly on the resume counts even if the AI missed it.
 function checkRequirements(asked, inv, posting) {
@@ -385,9 +415,16 @@ function checkRequirements(asked, inv, posting) {
     const key = loose(text);
     if (!key || seen.has(key) || !post.includes(key)) return null;
     seen.add(key);
-    const evidence = [...new Set(list(r.evidence))].map(x => own.get(x)?.text ?? facts.get(x)?.text).filter(Boolean).slice(0, 2);
+    const pieces = [...new Set(list(r.evidence))].map(id => ({ id, text: own.get(id)?.text ?? facts.get(id)?.text })).filter(p => p.text);
+    // A short name that's plainly there speaks for itself, wherever it is.
     const plain = text.split(/\s+/).length <= 3 && hasTerm(everything, text);
-    return { text, kind: r.kind === 'nice' ? 'nice' : 'must', status: evidence.length || plain ? 'shown' : 'missing', evidence };
+    if (plain) for (const [id, x] of [...own, ...facts]) if (pieces.length < 4 && hasTerm(x.text, text) && !pieces.some(p => p.id === id)) pieces.push({ id, text: x.text });
+    // The AI's word that a line shows something isn't enough: it has to share more than nothing
+    // with what's asked, and not say the opposite.
+    const about = pieces.filter(p => related(text, p.text) && !DENIES.test(p.text));
+    const status = about.length || plain ? 'shown' : pieces.length ? 'unverified' : 'missing';
+    const shown = (about.length ? about : pieces).slice(0, 4);
+    return { text, kind: r.kind === 'nice' ? 'nice' : 'must', status, evidence: shown.map(p => p.text).slice(0, 2), from: shown.map(p => p.id), ...(plain && { plain: true }) };
   }).filter(Boolean).slice(0, 14);
 }
 
@@ -396,6 +433,8 @@ const ELIGIBILITY = /\b(citizen(ship)?|clearance|sponsor(ship)?|authori[sz]ed to
 const sentences = text => String(text).split(/(?<=[.!?])\s+(?=[A-Z•])|\n|;/).map(s => s.replace(/^[\s•*–-]+/, '').trim()).filter(Boolean);
 
 function checkEligibility(asked, inv, posting) {
+  // Read with the whole line it's from: "a US citizen" may be the end of "Not a US citizen".
+  const denied = said => DENIES.test(said) || [...inv.text.split('\n'), ...inv.facts.map(f => f.text)].some(l => loose(l).includes(loose(said)) && DENIES.test(l));
   const post = loose(posting);
   const mine = loose([inv.text, ...inv.facts.map(f => f.text)].join('\n'));
   const out = [];
@@ -403,7 +442,10 @@ function checkEligibility(asked, inv, posting) {
     const text = clip(r?.text, 240);
     if (!loose(text) || !post.includes(loose(text)) || out.some(x => x.text === text)) continue;
     // Said to be met or not only when it was compared with something they really wrote.
-    const backed = loose(r.evidence) && mine.includes(loose(r.evidence));
+    // and that something is about the rule: a real line about anything else settles nothing.
+    const said = String(r.evidence ?? '');
+    const comparable = related(text, said) || (/\b20\d\d\b/.test(text) && /\b20\d\d\b/.test(said));
+    const backed = loose(said) && mine.includes(loose(said)) && comparable && !(r.status === 'meets' && denied(said));
     out.push({ text, status: backed && ['meets', 'conflict'].includes(r.status) ? r.status : 'unknown', note: backed ? clip(r.note, 200) : '' });
   }
   for (const s of sentences(posting)) {

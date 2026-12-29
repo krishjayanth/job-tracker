@@ -11,6 +11,7 @@ import { loose, hashOf } from './ai.js';
 import { PLACEHOLDER } from './claims.js';
 import { fitDoc, restoreCut, takeOut } from './resumefile.js';
 import { forgetFiles } from './tailoredfiles.js';
+import { withPage } from './tailor.js';
 
 export const MAX_TAILORED = 60;
 export const MAX_FACTS = 150;
@@ -103,7 +104,7 @@ export async function saveFacts(userId, { facts, keep, rev }) {
 }
 
 // ---- a resume's sections, read once ----------------------------------------------------------
-export const sectionsKey = text => crypto.createHash('sha256').update(`sections-1|${text}`).digest('hex').slice(0, 16);
+export const sectionsKey = text => crypto.createHash('sha256').update(`sections-2|${text}`).digest('hex').slice(0, 16);
 export function rememberSections(userId, hash, sections) {
   return updateTailored(userId, data => {
     // Only while a resume is being made: not for an account deleted meanwhile.
@@ -117,9 +118,9 @@ export function rememberSections(userId, hash, sections) {
 
 // ---- the list -------------------------------------------------------------------------------
 // What the page lists: enough to say which is which.
-export const tailoredMeta = ({ id, company, role, state, step, error, createdAt, updatedAt, versionName, applicationId, requirements, checks }) => ({
+export const tailoredMeta = ({ id, company, role, state, step, error, createdAt, updatedAt, versionName, applicationId, requirements, doc, checks }) => ({
   id, company, role, state, step, error, createdAt, updatedAt, versionName, applicationId,
-  ...(requirements && { shown: requirements.filter(r => r.status === 'shown').length, asked: requirements.length }),
+  ...(requirements && { shown: withPage({ requirements, doc }).requirements.filter(r => r.status === 'shown' && r.onPage !== false).length, asked: requirements.length }),
   ...(checks && { toFix: checks.filter(c => c.status === 'fail').length }),
 });
 

@@ -30,8 +30,8 @@ import { BULLET, bodyOf, carryOnCount } from './src/lines.js';
 import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } from './src/latex.js';
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
-import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, clientFor, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
-import { inventoryOf, entryKey, entryFor } from './src/tailor.js';
+import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT, clientFor } from './src/ai.js';
+import { inventoryOf, entryKey, entryFor, withPage } from './src/tailor.js';
 import { filesFor, forgetFiles } from './src/tailoredfiles.js';
 import { startTailoring, stopTailoring, settleInterrupted, patchTailored } from './src/tailorjobs.js';
 import { tailoredFor, updateTailored, checkFacts, sectionsKey, tailoredMeta, fileName, applyEdit, cannotStart, takeOn, saveFacts, factsRev, linkApplication } from './src/tailored.js';
@@ -1168,7 +1168,7 @@ const findTailored = async req => (await tailoredFor(req.account.id)).list.find(
 app.get('/api/tailored/:id', async (req, res) => {
   const record = await findTailored(req);
   if (!record) return res.status(404).json({ error: 'That tailored resume was deleted' });
-  const { previous, ...rest } = record;
+  const { previous, ...rest } = withPage(record);
   res.json({ ...rest, canUndo: Boolean(previous) });
 });
 
