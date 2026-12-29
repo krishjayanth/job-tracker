@@ -231,6 +231,9 @@ export async function applyEdit(record, { op, id, text, value } = {}) {
     const entry = c && doc.sections.flatMap(s => s.entries).find(e => e.id === c.entryId);
     if (!entry || ![c.resume, c.fact].includes(value)) return { error: 'Choose one of the two dates' };
     entry[c.field] = entry[c.field].replace(c.resume, value);
+    // The date not chosen goes from lines that came from My facts too, or the page says both.
+    const other = value === c.resume ? c.fact : c.resume;
+    for (const b of doc.sections.flatMap(s => s.entries.flatMap(e => e.bullets))) if (b.sources.some(s => s.fact) && b.text.includes(other)) b.text = b.text.replace(other, value);
     record.conflicts = [];
   } else return { error: 'Unknown change' };
   if (op !== 'undo') record.previous = before;
