@@ -449,8 +449,11 @@ Say a bullet is not honest if it: claims a result, scale, tool, skill or respons
 
 Then put it right, changing as little as you can: only what the sources say, one accomplishment, no semicolon, starting with a strong verb, no blanks or placeholders, 18 to 32 words. If a listed problem says a word is left alone on a line, shorten the bullet by a few words. Leave good bullets exactly as they are.`;
 
-// The second read, on `checked` in place. Returns false when it couldn't be done (the
-// resume then rests on nuj's own checks alone, and says so).
+// The second read, on `checked` in place. Returns how much of it was done:
+//   { state, asked, read, ... }  state 'complete' (every changed line got one clear answer),
+//   'incomplete' (some didn't), 'busy', 'timeout' or 'failed' (none did)
+// A changed line without its answer rests on nuj's own checks alone, and is marked `unread` so
+// the page can point it out.
 export async function proofread(checked, inv, { client } = {}) {
   const loners = new Set(await straggling(checked.doc));
   const places = checked.doc.sections.filter(s => s.kind !== 'skills').flatMap(s => s.entries.flatMap(e => e.bullets.map((b, i) => ({ e, b, i }))));
@@ -459,24 +462,48 @@ export async function proofread(checked, inv, { client } = {}) {
     text: scrub(b.tried ?? b.text, inv.person), sources: b.sources.map(s => ({ text: scrub(s.text, inv.person), ...(s.who === 'team' && { team: true }) })),
     problems: [...(b.why ? [scrub(b.why, inv.person)] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
   }));
-  if (!asked.length) return true;
+  if (!asked.length) return { state: 'complete', asked: 0, read: 0 };
   let out;
   try {
     out = await ask({ name: 'resume_proofread', schema: PROOF_SCHEMA, system: PROOF_SYSTEM, user: JSON.stringify({ bullets: asked }), client, maxTokens: 8000 });
-  } catch {
-    return false;
+  } catch (err) {
+    applyProof(null, places);
+    return { state: err.kind ?? 'failed', asked: asked.length, read: 0 };
   }
-  applyProof(out, places);
-  return true;
+  return applyProof(out, places);
+}
+
+// A line the second read won't stand behind, back in the person's own words.
+function holdBack(b, problem) {
+  const back = b.sources.find(s => !s.fact) ?? b.sources[0];
+  return { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(problem, 200) || 'it said more than your resume does' };
 }
 
 // What the second read said, checked the same way as the first. A line it calls dishonest
-// and can't put right goes back to the person's own words.
+// and can't put right goes back to the person's own words. An answer only counts when it's the
+// one answer for a line that was asked about: two for the same line could disagree, and an ID
+// that wasn't given isn't about anything. Returns the coverage (see proofread).
 export function applyProof(out, places) {
-  const answers = new Map(list(out?.bullets).map(a => [a?.id, a]));
+  const wanted = new Set(places.filter(({ b }) => b.state !== 'same').map(({ b }) => b.id));
+  const answers = new Map(), twice = new Set(), kinder = new Set();
+  let foreign = 0;
+  for (const a of list(out?.bullets)) {
+    if (wanted.has(a?.id) && a.honest !== false) kinder.add(a.id);
+    if (!wanted.has(a?.id)) foreign++;
+    else if (answers.has(a.id)) twice.add(a.id);
+    else answers.set(a.id, a);
+  }
+  const clear = a => a && !twice.has(a.id) && typeof a.honest === 'boolean' && typeof a.text === 'string' && a.text.trim();
+  let read = 0;
   for (const { e, b, i } of places) {
+    if (!wanted.has(b.id)) continue;
     const a = answers.get(b.id);
-    if (!a || b.state === 'same') continue;
+    if (!clear(a)) {
+      // Not a clear answer, but all it said was that the line isn't honest: that's still acted on.
+      if (b.state !== 'heldback') e.bullets[i] = a && !kinder.has(b.id) ? holdBack(b, a.problem) : { ...b, unread: true };
+      continue;
+    }
+    read++;
     const text = tidyLine(a.text);
     const context = b.context ?? '';
     const fine = text && !lineProblems(text, b.sources, context).length && !styleProblems(text).length;
@@ -484,11 +511,11 @@ export function applyProof(out, places) {
     if (fine && loose(text) !== loose(current)) {
       const { tried, ...rest } = b;
       e.bullets[i] = judge({ ...rest, text, was: b.sources.find(s => !s.fact)?.text ?? null, bold: b.bold }, context);
-    } else if (a.honest === false && b.state !== 'heldback' && !(fine && loose(text) === loose(current) && !a.problem)) {
-      const back = b.sources.find(s => !s.fact) ?? b.sources[0];
-      e.bullets[i] = { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(a.problem, 200) || 'it said more than your resume does' };
+    } else if (a.honest === false && b.state !== 'heldback') {
+      e.bullets[i] = holdBack(b, a.problem);
     }
   }
+  return { state: read === wanted.size ? 'complete' : 'incomplete', asked: wanted.size, read, ...(twice.size && { twice: twice.size }), ...(foreign && { foreign }) };
 }
 
 export async function writeTailored(inv, job, { client, onStep = () => {} } = {}) {
@@ -572,7 +599,7 @@ export function checklist(record, found) {
     check('size', `Body text is ${BODY} point`, found.sizes.filter(x => x !== 20).every(x => Math.abs(x - BODY) < 0.2)),
     check('backed', 'Every line is backed by your resume or facts', edited ? null : true,
       [heldBack && `${many(heldBack, 'line')} said more than you did, so your own words were kept.`, edited && `${many(edited, 'line')} you edited yourself ${edited === 1 ? "isn't" : "aren't"} checked.`].filter(Boolean).join(' ')),
-    check('second', 'A second read for exaggeration', record.proofread === true ? true : null, record.proofread === true ? '' : record.proofread === 'demo' ? 'Off in the demo, which has no AI.' : "The AI couldn't do it this time. Read the changed lines closely."),
+    secondRead(record.proofread, everyLine.filter(b => b.unread).length, check),
     check('bullets', 'Bullets lead with what you did', !weak.length, weak.length ? `${many(weak.length, 'bullet')} still ${weak.length === 1 ? 'reads' : 'read'} like a duty.` : `${withFigure} of ${bullets.length} give a number.`),
     check('joined', 'One accomplishment a bullet, no semicolons', !joined.length, joined.length ? `${many(joined.length, 'line')} ${joined.length === 1 ? 'has' : 'have'} a semicolon.` : ''),
     check('bold', 'Only key figures are bold', !tooBold.length),
@@ -584,6 +611,22 @@ export function checklist(record, found) {
     check('word', 'The Word file says the same as the PDF', found.sameWords),
     ...(record.conflicts.length ? [check('dates', 'Dates agree', false, `Your resume says ${record.conflicts[0].resume} and your facts say ${record.conflicts[0].fact}. Choose one.`)] : []),
   ];
+}
+
+// Whether every changed line on the page was read a second time. Only a complete read passes.
+// `proof`: what proofread() gave ('demo' in the demo; true or false on resumes made before it
+// counted lines). `unread`: how many lines now on the page it gave no answer for.
+const NOT_READ = {
+  busy: 'The AI was too busy to do it. Read the changed lines closely.',
+  timeout: 'The AI took too long to do it. Read the changed lines closely.',
+  failed: "The AI couldn't do it this time. Read the changed lines closely.",
+  demo: 'Off in the demo, which has no AI.',
+};
+function secondRead(proof, unread, check) {
+  const state = proof === true ? 'complete' : proof?.state ?? (proof === 'demo' ? 'demo' : 'failed');
+  if (state === 'complete' || (state === 'incomplete' && !unread)) return check('second', 'A second read for exaggeration', true);
+  return check('second', 'A second read for exaggeration', null,
+    NOT_READ[state] ?? `The AI skipped ${unread} changed ${unread === 1 ? 'line, marked' : 'lines, marked'} "Not read twice". Make sure ${unread === 1 ? "it's" : "they're"} true.`);
 }
 
 // ---- the demo, with no AI ---------------------------------------------------------------------

@@ -6,8 +6,8 @@
 // { facts: [{ id, about, text, who, always }], keep: [entry keys], list: [tailored resume],
 //   sections: { <hash of a resume's text>: its sections, as the AI read them } }
 import crypto from 'node:crypto';
-import { getKv, setKv, deleteKv } from './store.js';
-import { loose } from './ai.js';
+import { getKv, setKv, deleteKv, newId, refresh } from './store.js';
+import { loose, hashOf } from './ai.js';
 import { PLACEHOLDER } from './claims.js';
 import { fitDoc, restoreCut, takeOut } from './resumefile.js';
 import { forgetFiles } from './tailoredfiles.js';
@@ -87,6 +87,21 @@ export function checkFacts(body) {
   return { facts: out, keep: [...new Set(keep.filter(k => typeof k === 'string' && k).map(k => loose(k).slice(0, 200)))].slice(0, 30) };
 }
 
+// Which facts and always-keep list a page was looking at. A save says which one it changed, so
+// a tab that has been open a while can't put an old list back over newer changes. Worked out
+// from the values in a fixed order: storage may give an object's fields back in another.
+export const factsRev = ({ facts, keep }) => hashOf([facts.map(f => [f.id, f.about, f.text, f.who, f.always]), keep]);
+
+export async function saveFacts(userId, { facts, keep, rev }) {
+  return updateTailored(userId, data => {
+    if (rev !== factsRev(data)) {
+      return { error: 'My facts changed in another tab. Look them over and try again', current: { facts: data.facts, keep: data.keep, rev: factsRev(data) } };
+    }
+    Object.assign(data, { facts, keep });
+    return { facts, keep, rev: factsRev(data) };
+  });
+}
+
 // ---- a resume's sections, read once ----------------------------------------------------------
 export const sectionsKey = text => crypto.createHash('sha256').update(`sections-1|${text}`).digest('hex').slice(0, 16);
 export function rememberSections(userId, hash, sections) {
@@ -125,6 +140,37 @@ export const takeOn = (userId, record, replaces) => updateTailored(userId, data 
   data.list = [...data.list.filter(t => t !== old), record];
   return {};
 });
+// "I applied with this": the application this resume went out with, added if there isn't one.
+// Two things are saved, the application (in the tracker) and the resume's link to it (here),
+// and either save can fail. So the application is looked for both ways round, and is added and
+// marked with its resume in one go with nothing awaited between: asking twice, at once or after
+// a failure, finds the same one and puts the missing link right. `versions`: the person's
+// resume versions. Returns { id, added } or { error, status }.
+export async function linkApplication(store, userId, id, { versions = [], write = updateTailored } = {}) {
+  const record = (await tailoredFor(userId)).list.find(t => t.id === id);
+  if (record?.state !== 'ready') return { error: "That tailored resume isn't ready", status: 404 };
+  let a = store.applications.find(x => x.id === record.applicationId) ?? store.applications.find(x => x.tailoredId === id);
+  const added = !a;
+  if (added) {
+    const company = record.company.trim();
+    if (!company) return { error: 'Add the company name first', status: 400 };
+    a = store.createApplication({ company, role: record.role, url: record.url });
+    a.events.push({ id: newId(), date: new Date().toISOString(), stage: 'applied', manual: true, subject: 'Added manually' });
+    Object.assign(a, { posting: record.posting, tailoredId: id });
+    if (versions.some(v => v.id === record.versionId)) a.resumeId = record.versionId;
+    refresh(a);
+    store.save();
+  }
+  if (record.applicationId !== a.id) {
+    await write(userId, data => {
+      const t = data.list.find(x => x.id === id);
+      if (!t) return { error: 'That tailored resume was deleted' };
+      t.applicationId = a.id;
+      return {};
+    });
+  }
+  return { id: a.id, added };
+}
 
 // "Sam_Example_Contoso.pdf"
 export function fileName(record, ext) {
@@ -153,18 +199,25 @@ export async function applyEdit(record, { op, id, text, value } = {}) {
     if (!clean) return { error: 'Write the line first, or take it out' };
     if (clean.length > MAX_EDIT) return { error: `Keep a line under ${MAX_EDIT} characters` };
     if (PLACEHOLDER.test(clean)) return { error: 'Fill in the [ ] with your real number, or take it out' };
-    if (clean !== at.b.text) Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
+    if (clean !== at.b.text) {
+      Object.assign(at.b, { text: clean, bold: at.b.bold.filter(p => clean.includes(p)), state: 'edited', why: '' });
+      // Theirs now, not the AI's.
+      delete at.b.unread;
+      delete at.b.triedUnread;
+    }
   } else if (op === 'original') {
     const at = find(id);
     if (!at?.b.was) return { error: "There's no earlier wording for that line" };
-    Object.assign(at.b, { tried: at.b.text, text: at.b.was, bold: at.b.bold.filter(p => at.b.was.includes(p)), state: 'same', why: '' });
+    // `unread` stays with the AI's wording, which can be brought back.
+    Object.assign(at.b, { ...(at.b.unread && { unread: false, triedUnread: true }), tried: at.b.text, text: at.b.was, bold: at.b.bold.filter(p => at.b.was.includes(p)), state: 'same', why: '' });
   } else if (op === 'rewrite') {
     // Back to the AI's wording, after looking at your own. Never one that was held back.
     const at = find(id);
     if (!at?.b.tried || at.b.state !== 'same') return { error: "There's no other wording for that line" };
     const { tried } = at.b;
-    Object.assign(at.b, { text: tried, bold: at.b.bold.filter(p => tried.includes(p)), state: 'rewritten' });
+    Object.assign(at.b, { text: tried, bold: at.b.bold.filter(p => tried.includes(p)), state: 'rewritten', ...(at.b.triedUnread && { unread: true }) });
     delete at.b.tried;
+    delete at.b.triedUnread;
   } else if (op === 'remove') {
     const at = find(id);
     if (!at) return { error: "That line isn't in this resume any more" };
