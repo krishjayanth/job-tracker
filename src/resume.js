@@ -40,7 +40,7 @@ export function fileKind(buffer) {
 }
 
 // Reading happens in its own thread with a time and memory limit (see extract-worker.js).
-// Resolves to the text, null if the file couldn't be read, or TIMED_OUT.
+// Resolves to { text, columns }, null if the file couldn't be read, or TIMED_OUT.
 export const READ_LIMIT_MS = 20_000;
 const TIMED_OUT = Symbol('timed out');
 function readInWorker(kind, buffer, ms = READ_LIMIT_MS) {
@@ -57,27 +57,32 @@ function readInWorker(kind, buffer, ms = READ_LIMIT_MS) {
       worker.terminate();
       resolve(value);
     };
-    const timer = setTimeout(() => finish(TIMED_OUT), ms);
-    worker.once('message', m => finish(m.failed ? null : m.text));
-    worker.once('error', () => finish(null));
-    worker.once('exit', () => finish(null));
+    let soFar = null; // the plain text, sent before looking for columns
+    const timer = setTimeout(() => finish(soFar ?? TIMED_OUT), ms);
+    worker.on('message', m => { if (m.more) soFar = { text: m.text }; else finish(m.failed ? soFar : m); });
+    worker.once('error', () => finish(soFar));
+    worker.once('exit', () => finish(soFar));
   });
 }
 
-// Returns { text } or { error } (shown to the person, so in plain words).
+// Returns { text } or { error } (shown to the person, so in plain words). When the file has
+// columns, or a table that can be read two ways, `other` is the text read the other way and
+// `order` how `text` was: a PDF's columns are read one after the other, a table row by row.
 export async function extractText(buffer, { limitMs = READ_LIMIT_MS } = {}) {
   const kind = fileKind(buffer);
   if (!kind) return { error: 'nuj can read PDF and Word (.docx) files. Save your resume as one of those, or paste the text.' };
-  let text = await readInWorker(kind, buffer, limitMs);
-  if (text === TIMED_OUT) return { error: `That ${kind === 'pdf' ? 'PDF' : 'Word file'} took too long to read. Try saving it again, or paste the text.` };
-  if (text == null) return { error: `nuj couldn't open that ${kind === 'pdf' ? 'PDF' : 'Word file'}. Try saving it again, or paste the text.` };
-  text = cleanText(text);
+  const read = await readInWorker(kind, buffer, limitMs);
+  if (read === TIMED_OUT) return { error: `That ${kind === 'pdf' ? 'PDF' : 'Word file'} took too long to read. Try saving it again, or paste the text.` };
+  if (read == null) return { error: `nuj couldn't open that ${kind === 'pdf' ? 'PDF' : 'Word file'}. Try saving it again, or paste the text.` };
+  const asWritten = cleanText(read.text), byColumn = cleanText(read.columns ?? '');
+  const twoWays = byColumn && byColumn.replace(/\s+/g, '') !== asWritten.replace(/\s+/g, '');
+  const [text, other] = twoWays && kind === 'pdf' ? [byColumn, asWritten] : [asWritten, byColumn];
   if (text.length < MIN_TEXT) {
     return { error: kind === 'pdf'
       ? 'This PDF has no text nuj can read, which usually means it was scanned. Try a Word file or paste the text.'
       : 'This file has no text in it. Try another file or paste the text.' };
   }
-  return { text: text.slice(0, MAX_TEXT), kind, cut: text.length > MAX_TEXT };
+  return { text: text.slice(0, MAX_TEXT), kind, cut: text.length > MAX_TEXT, ...(twoWays && { order: kind === 'pdf' ? 'columns' : 'rows', other: other.slice(0, MAX_TEXT) }) };
 }
 
 // ---- versions -----------------------------------------------------------------------

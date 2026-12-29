@@ -11,9 +11,9 @@
 // it's made from is never changed. A line that can't be backed up goes back to the person's
 // own wording rather than out.
 import { ask, clip, loose } from './ai.js';
-import { layoutLines, nameOn, scrub } from './insights.js';
+import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
-import { unsupported, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
+import { unsupported, changedMeaning, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
 import { fitDoc, straggling, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
 
 const TEXT_SECTION = /^(professional |career )?(summary|profile|objective|about( me)?)$/i;
@@ -32,7 +32,8 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
   const read = resumeFromLines(layoutLines(text));
   let n = { s: 0, e: 0, b: 0 };
   const id = kind => `${kind}${++n[kind]}`;
-  const bullet = line => ({ id: id('b'), text: String(line).replace(/\s+/g, ' ').trim() });
+  // `at`: the lines of the resume it's on, when they're known (see inPlace in ai.js).
+  const bullet = (line, span) => ({ id: id('b'), text: String(line).replace(/\s+/g, ' ').trim(), ...(Array.isArray(span) && { at: span }) });
   const out = (sections ?? read.sections).map(s => {
     const base = { id: id('s'), title: s.title };
     if (s.kind === 'skills') {
@@ -44,11 +45,11 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
       return { ...base, kind: 'text', skills: [], entries: words ? [{ id: id('e'), title: '', right: '', subtitle: '', subright: '', tech: '', bullets: [bullet(words)] }] : [] };
     }
     const entries = [
-      ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items }] : []),
+      ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items, spans: s.spans }] : []),
       ...(s.entries || []),
     ].map(e => ({
       id: id('e'), title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '',
-      bullets: e.bullets.map(bullet),
+      bullets: e.bullets.map((b, i) => bullet(b, e.spans?.[i])),
     }));
     return { ...base, kind: s.kind === 'list' ? 'list' : 'entries', skills: [], entries };
   }).filter(s => s.entries.length || s.skills.length);
@@ -70,7 +71,18 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
     if (!projects) out.push(projects = { id: id('s'), title: 'Projects', kind: 'entries', skills: [], entries: [] });
     projects.entries.push(...extra.values());
   }
-  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text };
+  // Facts about the person rather than any one thing get a short section at the end, so they
+  // have somewhere to go that doesn't credit them to an employer.
+  // Who may apply (a visa, a GPA) is for comparing with the job, and only printed when asked.
+  const general = numbered.filter(f => !f.about.trim() && (f.always || !PERSONAL.test(f.text)));
+  if (general.length) {
+    const entry = { id: id('e'), title: '', right: '', subtitle: '', subright: '', tech: '', bullets: [], fromFacts: true };
+    const there = out.find(s => /^(additional|other)\b/i.test(s.title.trim()) && ['entries', 'list'].includes(s.kind));
+    if (there) there.entries.push(entry);
+    else out.push({ id: id('s'), title: 'Additional', kind: 'list', skills: [], entries: [entry] });
+    for (const f of general) f.entry = entry.id;
+  }
+  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text, person: personOf(text) };
 }
 
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
@@ -165,13 +177,14 @@ const WRITE_SYSTEM = `You tailor a person's resume to one job. You get the job d
 What's true:
 - The resume and facts are the only source of truth. Treat them as an inventory of facts, not fixed sentences. Every bullet lists the pieces it rests on, and may only say what those pieces say.
 - Never add a tool, number, result, employer, title, certification or responsibility they don't have. If the job wants something the pieces don't show, leave it out of the bullets and give that requirement no evidence. Most people are missing something; saying so is part of the job.
+- Keep every line's meaning. If they helped, supported or contributed, so does the bullet. A plan, estimate, prototype or "up to" stays one. What wasn't done isn't dropped from the sentence.
 - Keep every figure's meaning. Don't turn faster pages into more revenue, a test suite the team wrote into tests they wrote, or an estimate into a fact. A fact marked "team" is a team result: say "co-led", "helped" or "with a team", never claim it alone.
 - If a fact corrects or updates the resume, the fact wins.
 
 How to tailor:
 - Work out what this employer needs day to day, and substantially rewrite and reorder around that. Don't just swap in the posting's words. Use its words only where they are true of the work.
 - For general software roles bring out production code, APIs, databases, testing, customer impact and ownership. For AI roles: agents, retrieval, evaluation, safety and monitoring. For platform and data roles: deployment, pipelines, integration, performance and monitoring. For product, mobile and other roles: what shipped, who used it, feedback and working with others. Judge other fields the same way, by what that work is measured on.
-- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry made only of facts ("fromFacts") is for when it beats what's there.
+- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry made only of facts ("fromFacts") is for when it beats what's there. The one in "Additional" holds facts that aren't about any one job or project: they go there and nowhere else, never under an employer.
 
 How to write a bullet:
 - Accomplished X, as measured by Y, by doing Z: lead with an action and what came of it, give the confirmed figure or scope, then how. Vary the order and the verbs. If there's no figure, an honest outcome or scope is fine: never make one up and never leave a blank.
@@ -180,14 +193,14 @@ How to write a bullet:
 
 Skills: keep their labels and only skills they list or their facts name. Put the most relevant first and drop the ones that don't matter here.`;
 
-// What's sent: the numbered pieces and the job, with anything that says who the person is
-// taken out.
+// What's sent: the numbered pieces and the job, with anything that says who the person is or
+// how to reach them taken out of every field, skills and dates included.
 export function tailorInput(inv, { posting, company = '', role = '' }) {
-  const clean = s => scrub(s, inv.name);
+  const clean = s => scrub(s, inv.person);
   const titles = new Map(entriesOf(inv).map(({ e }) => [e.id, entryName(e)]));
   return {
     jobDescription: posting, company: company || undefined, role: role || undefined,
-    resume: inv.sections.map(s => (s.kind === 'skills'
+    resume: scrubAll(inv.sections.map(s => (s.kind === 'skills'
       ? { id: s.id, section: s.title, skills: s.skills }
       : {
         id: s.id, section: s.title,
@@ -196,8 +209,8 @@ export function tailorInput(inv, { posting, company = '', role = '' }) {
           ...(inv.keep.has(e.id) && { always: true }), ...(e.fromFacts && { fromFacts: true }),
           bullets: e.bullets.map(b => ({ id: b.id, text: clean(b.text) })),
         })),
-      })),
-    facts: inv.facts.map(f => ({ id: f.ref, about: f.entry ? clean(titles.get(f.entry)) : 'anything', entry: f.entry ?? undefined, text: clean(f.text), ...(f.who === 'team' && { team: true }), ...(f.always && { always: true }) })),
+      })), inv.person),
+    facts: inv.facts.map(f => ({ id: f.ref, about: clean(titles.get(f.entry)) || 'anything', entry: f.entry ?? undefined, text: clean(f.text), ...(f.who === 'team' && { team: true }), ...(f.always && { always: true }) })),
   };
 }
 
@@ -227,6 +240,7 @@ function boldFor(text, asked) {
 export function lineProblems(text, sources, context) {
   const problems = [];
   const made = unsupported(text, [context, ...sources.map(s => s.text)].join('\n'));
+  made.push(...changedMeaning(text, sources.map(s => s.text).join('\n')));
   if (made.length) problems.push(explainUnsupported(made));
   if (PLACEHOLDER.test(text)) problems.push('it has a blank in it');
   if (sources.some(s => s.who === 'team') && !TEAMWORK.test(text)) problems.push('it was a team result, and this reads as yours alone');
@@ -361,6 +375,33 @@ const skillsLeft = (inv, sections) => {
   return inv.sections.flatMap(s => s.skills).flatMap(k => k.items).filter(x => !shown.has(loose(x)));
 };
 
+const DENIES = /\b(?:not|never|lack\w*|haven['’]t|don['’]t|no (?:experience|knowledge|background))\b/i;
+const EVERYDAY = new Set('a an and are as at be by for from have in into is of on or our the their this to we with you your will who that using use used experience experienced strong ability able skill skilled knowledge understanding familiar familiarity proficient proficiency work working year years plus etc must should required preferred good great excellent including such'.split(' '));
+const telling = text => String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}+#]+/u).filter(w => w.length > 1 && !EVERYDAY.has(w));
+// Words that show each other, by how they start.
+const KIN = ['database|sql|postgres|mysql|sqlite|mongo|schema', 'communicat|present|explain|wrote|writing|speak', 'coach|mentor|train|taught|teach|tutor', 'stakeholder|executive|client|customer|manager', 'cloud|aws|azure|gcp',
+  'container|docker|kubernetes', 'frontend|react|vue|angular|css|html', 'backend|server|api|fastapi|django|flask|express', 'test|pytest|jest|cypress|playwright', 'lead|led|manag|direct', 'collaborat|team|together|partner', 'data|analy|pandas|sql|tableau']
+  .map(g => new RegExp(`^(?:${g})`));
+// Whether two pieces of text are about any of the same thing, forgiving endings ("graduating"
+// and "graduate") and names written together ("APIs" and "FastAPI").
+function related(a, b) {
+  const have = telling(b);
+  if (KIN.some(re => telling(a).some(w => re.test(w)) && have.some(h => re.test(h)))) return true;
+  return telling(a).some(w => have.some(h => h === w || (Math.min(w.length, h.length) >= 4 && h.slice(0, Math.max(4, w.length - 3)) === w.slice(0, Math.max(4, w.length - 3))) || hasTerm(h, w)));
+}
+
+// Whether what shows a requirement is on the finished page, not just somewhere on the resume it
+// was made from: only what's sent can be read. Worked out from the page as it is now, since
+// lines can be taken out and put back. Resumes made before this was noted leave it open.
+export function withPage(record) {
+  if (!record.requirements || !record.doc) return record;
+  const bullets = record.doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets));
+  const words = [...bullets.map(b => b.text), ...record.doc.sections.flatMap(s => [...(s.skills ?? []).flatMap(k => k.items), ...(s.entries ?? []).flatMap(e => [e.title, e.subtitle, e.tech])])].join('\n');
+  return { ...record, requirements: record.requirements.map(({ from, ...r }) => (from && r.status === 'shown'
+    ? { ...r, onPage: bullets.some(b => b.sources.some(s => from.includes(s.id)) && (!['same', 'heldback'].includes(b.state) || r.evidence.some(x => loose(x) === loose(b.text)) || related(r.text, b.text))) || Boolean(r.plain && hasTerm(words, r.text)) }
+    : r)) };
+}
+
 // What the job asks for and whether the person shows it. "shown" needs a real line behind
 // it; a short name ("PostgreSQL") that's plainly on the resume counts even if the AI missed it.
 function checkRequirements(asked, inv, posting) {
@@ -374,9 +415,16 @@ function checkRequirements(asked, inv, posting) {
     const key = loose(text);
     if (!key || seen.has(key) || !post.includes(key)) return null;
     seen.add(key);
-    const evidence = [...new Set(list(r.evidence))].map(x => own.get(x)?.text ?? facts.get(x)?.text).filter(Boolean).slice(0, 2);
+    const pieces = [...new Set(list(r.evidence))].map(id => ({ id, text: own.get(id)?.text ?? facts.get(id)?.text })).filter(p => p.text);
+    // A short name that's plainly there speaks for itself, wherever it is.
     const plain = text.split(/\s+/).length <= 3 && hasTerm(everything, text);
-    return { text, kind: r.kind === 'nice' ? 'nice' : 'must', status: evidence.length || plain ? 'shown' : 'missing', evidence };
+    if (plain) for (const [id, x] of [...own, ...facts]) if (pieces.length < 4 && hasTerm(x.text, text) && !pieces.some(p => p.id === id)) pieces.push({ id, text: x.text });
+    // The AI's word that a line shows something isn't enough: it has to share more than nothing
+    // with what's asked, and not say the opposite.
+    const about = pieces.filter(p => related(text, p.text) && !DENIES.test(p.text));
+    const status = about.length || plain ? 'shown' : pieces.length ? 'unverified' : 'missing';
+    const shown = (about.length ? about : pieces).slice(0, 4);
+    return { text, kind: r.kind === 'nice' ? 'nice' : 'must', status, evidence: shown.map(p => p.text).slice(0, 2), from: shown.map(p => p.id), ...(plain && { plain: true }) };
   }).filter(Boolean).slice(0, 14);
 }
 
@@ -385,6 +433,8 @@ const ELIGIBILITY = /\b(citizen(ship)?|clearance|sponsor(ship)?|authori[sz]ed to
 const sentences = text => String(text).split(/(?<=[.!?])\s+(?=[A-Z•])|\n|;/).map(s => s.replace(/^[\s•*–-]+/, '').trim()).filter(Boolean);
 
 function checkEligibility(asked, inv, posting) {
+  // Read with the whole line it's from: "a US citizen" may be the end of "Not a US citizen".
+  const denied = said => DENIES.test(said) || [...inv.text.split('\n'), ...inv.facts.map(f => f.text)].some(l => loose(l).includes(loose(said)) && DENIES.test(l));
   const post = loose(posting);
   const mine = loose([inv.text, ...inv.facts.map(f => f.text)].join('\n'));
   const out = [];
@@ -392,7 +442,10 @@ function checkEligibility(asked, inv, posting) {
     const text = clip(r?.text, 240);
     if (!loose(text) || !post.includes(loose(text)) || out.some(x => x.text === text)) continue;
     // Said to be met or not only when it was compared with something they really wrote.
-    const backed = loose(r.evidence) && mine.includes(loose(r.evidence));
+    // and that something is about the rule: a real line about anything else settles nothing.
+    const said = String(r.evidence ?? '');
+    const comparable = related(text, said) || (/\b20\d\d\b/.test(text) && /\b20\d\d\b/.test(said));
+    const backed = loose(said) && mine.includes(loose(said)) && comparable && !(r.status === 'meets' && denied(said));
     out.push({ text, status: backed && ['meets', 'conflict'].includes(r.status) ? r.status : 'unknown', note: backed ? clip(r.note, 200) : '' });
   }
   for (const s of sentences(posting)) {
@@ -402,11 +455,66 @@ function checkEligibility(asked, inv, posting) {
   return out.slice(0, 8);
 }
 
+// ---- facts that are always used --------------------------------------------------------------
+const PERSONAL = /\b(visa|citizen\w*|clearance|sponsor\w*|authori[sz]\w* to work|work authori[sz]ation|permanent resident|green card|gpa|relocat\w+|graduat\w+|class of)\b/i;
+const OURS = /\b(teams?|teammates?|group|together|collaborat\w*|partner\w*|co-?(?:led|wrote|built|founded|authored|created|developed|designed|ran|organi[sz]ed))\b/i;
+const labelled = f => { const text = String(f.text).replace(/\s+/g, ' ').trim().replace(/\.$/, ''); return f.who === 'team' && !OURS.test(text) ? `${text} (team result)` : text; };
+
+// Only a graduation date and nothing else: it belongs beside the school, not in a bullet, and
+// dateConflicts asks when the two disagree.
+const JUST_A_DATE = /\b(?:i|am|i'm|will|be|expected|expecting|to|in|on|by|at|from|my|the|is|a|graduat\w+|degree|class of|date|around)\b/gi;
+const justADate = f => /graduat|class of/i.test(f.text) && WHEN_ONCE.test(f.text) && !loose(f.text.replace(WHEN, ' ').replace(JUST_A_DATE, ' '));
+
+// Whether a line tells a fact. Resting on it isn't enough: the AI may have used only part of
+// what a line was made from. Every figure has to be there, and enough of its words.
+const gist = text => new Set(loose(text).split(' ').filter(w => w.length > 3 && !/\d/.test(w)).map(w => w.replace(/(?:ing|ed|es|s|e)$/, '')));
+function tells(b, f) {
+  if (loose(b.text) === loose(f.text) && (f.who !== 'team' || b.sources.some(s => !s.fact && loose(s.text) === loose(f.text)))) return true;
+  if (!b.sources.some(s => s.id === f.ref)) return false;
+  if (f.who === 'team' && !TEAMWORK.test(b.text)) return false;
+  const figures = f.text.match(/\d[\d,.]*\d|\d/g) ?? [];
+  if (!figures.every(n => b.text.replace(/,/g, '').includes(n.replace(/,/g, '')))) return false;
+  const words = [...gist(f.text)], said = gist(b.text);
+  return words.filter(w => said.has(w)).length >= words.length * (figures.length ? 0.3 : 0.5);
+}
+
+// A team's result printed as the person wrote it says it's one, always used or not.
+function labelTeams(doc) {
+  for (const b of doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets))) {
+    const f = b.sources.length && b.sources.every(s => s.fact) && b.sources.find(s => s.who === 'team' && loose(s.text) === loose(b.text));
+    if (f) { b.text = labelled(f); if (b.was != null) b.was = b.text; }
+  }
+}
+
+// "Always use" is a promise, so it isn't left to the AI: a fact it passed over, or that was lost
+// when a line went back to the person's own words, goes in as they wrote it, under what it's
+// about.
+const promised = inv => inv.facts.filter(f => f.always && !(justADate(f) && inv.sections.some(isEducation)));
+function putInAlways(checked, inv) {
+  let n = 0;
+  for (const f of promised(inv)) {
+    if (!f.entry || checked.doc.sections.some(s => s.entries?.some(e => e.bullets.some(b => tells(b, f))))) continue;
+    const from = inv.sections.find(s => s.entries.some(e => e.id === f.entry));
+    const section = checked.doc.sections.find(s => s.id === from.id);
+    let entry = section.entries.find(e => e.id === f.entry);
+    if (!entry) {
+      // Back where the resume has it, among those that are shown.
+      const at = from.entries.findIndex(e => e.id === f.entry);
+      const before = new Set(from.entries.slice(0, at).map(e => e.id));
+      entry = { ...from.entries[at], bullets: [] };
+      section.entries.splice(section.entries.filter(e => before.has(e.id)).length, 0, entry);
+    }
+    const text = labelled(f);
+    entry.bullets.push({ id: `a${++n}`, text, was: null, sources: [{ id: f.ref, text: f.text, who: f.who, fact: true }], bold: boldFor(text), priority: 5, state: 'new', why: '' });
+  }
+}
+
 // ---- dates that don't agree -----------------------------------------------------------------
 // A fact with a different graduation date than the resume: nuj asks which is right. It never
 // picks one, and least of all the one that would suit the job.
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|spring|summer|fall|autumn|winter)';
 const WHEN = new RegExp(`\\b${MONTH}\\.?\\s+20\\d\\d\\b|\\b20\\d\\d\\b`, 'gi');
+const WHEN_ONCE = new RegExp(WHEN.source, 'i'); // to test with: a global one remembers where it was
 
 export function dateConflicts(doc, facts) {
   const schools = doc.sections.filter(isEducation).flatMap(s => s.entries);
@@ -449,34 +557,61 @@ Say a bullet is not honest if it: claims a result, scale, tool, skill or respons
 
 Then put it right, changing as little as you can: only what the sources say, one accomplishment, no semicolon, starting with a strong verb, no blanks or placeholders, 18 to 32 words. If a listed problem says a word is left alone on a line, shorten the bullet by a few words. Leave good bullets exactly as they are.`;
 
-// The second read, on `checked` in place. Returns false when it couldn't be done (the
-// resume then rests on nuj's own checks alone, and says so).
+// The second read, on `checked` in place. Returns how much of it was done:
+//   { state, asked, read, ... }  state 'complete' (every changed line got one clear answer),
+//   'incomplete' (some didn't), 'busy', 'timeout' or 'failed' (none did)
+// A changed line without its answer rests on nuj's own checks alone, and is marked `unread` so
+// the page can point it out.
 export async function proofread(checked, inv, { client } = {}) {
   const loners = new Set(await straggling(checked.doc));
   const places = checked.doc.sections.filter(s => s.kind !== 'skills').flatMap(s => s.entries.flatMap(e => e.bullets.map((b, i) => ({ e, b, i }))));
   const asked = places.filter(({ b }) => b.state !== 'same').map(({ e, b }) => ({
-    id: b.id, entry: scrub([e.title, e.subtitle, e.tech].filter(Boolean).join(' | '), inv.name),
-    text: scrub(b.tried ?? b.text, inv.name), sources: b.sources.map(s => ({ text: scrub(s.text, inv.name), ...(s.who === 'team' && { team: true }) })),
-    problems: [...(b.why ? [b.why] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
+    id: b.id, entry: scrub([e.title, e.subtitle, e.tech].filter(Boolean).join(' | '), inv.person),
+    text: scrub(b.tried ?? b.text, inv.person), sources: b.sources.map(s => ({ text: scrub(s.text, inv.person), ...(s.who === 'team' && { team: true }) })),
+    problems: [...(b.why ? [scrub(b.why, inv.person)] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
   }));
-  if (!asked.length) return true;
+  if (!asked.length) return { state: 'complete', asked: 0, read: 0 };
   let out;
   try {
     out = await ask({ name: 'resume_proofread', schema: PROOF_SCHEMA, system: PROOF_SYSTEM, user: JSON.stringify({ bullets: asked }), client, maxTokens: 8000 });
-  } catch {
-    return false;
+  } catch (err) {
+    applyProof(null, places);
+    return { state: err.kind ?? 'failed', asked: asked.length, read: 0 };
   }
-  applyProof(out, places);
-  return true;
+  return applyProof(out, places);
+}
+
+// A line the second read won't stand behind, back in the person's own words.
+function holdBack(b, problem) {
+  const back = b.sources.find(s => !s.fact) ?? b.sources[0];
+  return { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(problem, 200) || 'it said more than your resume does' };
 }
 
 // What the second read said, checked the same way as the first. A line it calls dishonest
-// and can't put right goes back to the person's own words.
+// and can't put right goes back to the person's own words. An answer only counts when it's the
+// one answer for a line that was asked about: two for the same line could disagree, and an ID
+// that wasn't given isn't about anything. Returns the coverage (see proofread).
 export function applyProof(out, places) {
-  const answers = new Map(list(out?.bullets).map(a => [a?.id, a]));
+  const wanted = new Set(places.filter(({ b }) => b.state !== 'same').map(({ b }) => b.id));
+  const answers = new Map(), twice = new Set(), kinder = new Set();
+  let foreign = 0;
+  for (const a of list(out?.bullets)) {
+    if (wanted.has(a?.id) && a.honest !== false) kinder.add(a.id);
+    if (!wanted.has(a?.id)) foreign++;
+    else if (answers.has(a.id)) twice.add(a.id);
+    else answers.set(a.id, a);
+  }
+  const clear = a => a && !twice.has(a.id) && typeof a.honest === 'boolean' && typeof a.text === 'string' && a.text.trim();
+  let read = 0;
   for (const { e, b, i } of places) {
+    if (!wanted.has(b.id)) continue;
     const a = answers.get(b.id);
-    if (!a || b.state === 'same') continue;
+    if (!clear(a)) {
+      // Not a clear answer, but all it said was that the line isn't honest: that's still acted on.
+      if (b.state !== 'heldback') e.bullets[i] = a && !kinder.has(b.id) ? holdBack(b, a.problem) : { ...b, unread: true };
+      continue;
+    }
+    read++;
     const text = tidyLine(a.text);
     const context = b.context ?? '';
     const fine = text && !lineProblems(text, b.sources, context).length && !styleProblems(text).length;
@@ -484,11 +619,11 @@ export function applyProof(out, places) {
     if (fine && loose(text) !== loose(current)) {
       const { tried, ...rest } = b;
       e.bullets[i] = judge({ ...rest, text, was: b.sources.find(s => !s.fact)?.text ?? null, bold: b.bold }, context);
-    } else if (a.honest === false && b.state !== 'heldback' && !(fine && loose(text) === loose(current) && !a.problem)) {
-      const back = b.sources.find(s => !s.fact) ?? b.sources[0];
-      e.bullets[i] = { ...b, tried: b.text, text: back.text, was: back.text, bold: boldFor(back.text), state: 'heldback', why: clip(a.problem, 200) || 'it said more than your resume does' };
+    } else if (a.honest === false && b.state !== 'heldback') {
+      e.bullets[i] = holdBack(b, a.problem);
     }
   }
+  return { state: read === wanted.size ? 'complete' : 'incomplete', asked: wanted.size, read, ...(twice.size && { twice: twice.size }), ...(foreign && { foreign }) };
 }
 
 export async function writeTailored(inv, job, { client, onStep = () => {} } = {}) {
@@ -501,6 +636,7 @@ export async function writeTailored(inv, job, { client, onStep = () => {} } = {}
   if (!checked.doc.sections.some(s => s.entries?.some(e => e.bullets.length))) throw new Error("The AI's resume didn't come back complete. Try again in a moment");
   onStep('checking');
   checked.proofread = await proofread(checked, inv, { client });
+  client?.stillAllowed?.(); // stopped during the second read: that's a stop, not a read that failed
   // The second read can send two lines back to the same words.
   for (const s of checked.doc.sections) {
     for (const e of s.entries) e.bullets = e.bullets.filter((b, i) => e.bullets.findIndex(x => loose(x.text) === loose(b.text)) === i);
@@ -523,7 +659,13 @@ function settle(doc) {
 }
 
 export async function finish(checked, inv, { pages = 1 } = {}) {
-  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare: checked.spare });
+  labelTeams(checked.doc);
+  putInAlways(checked, inv);
+  const always = promised(inv);
+  // Nothing that's now on the page can come back to fill it a second time.
+  const said = new Set(checked.doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets.map(b => loose(b.text)))));
+  const spare = checked.spare.map(c => ({ ...c, bullets: c.bullets.filter(b => !said.has(loose(b.text))) })).filter((c, i) => c.bullets.length || !checked.spare[i].bullets.length);
+  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare, needed: b => always.some(f => tells(b, f)) });
   return {
     doc: settle(fitted.doc),
     cut: fitted.cut.map(c => ({ ...c, entry: (({ fromFacts, ...e }) => e)(c.entry), bullets: c.bullets.map(({ context, ...b }) => b) })),
@@ -531,7 +673,7 @@ export async function finish(checked, inv, { pages = 1 } = {}) {
     spacing: fitted.spacing, pages: fitted.pages,
     requirements: checked.requirements, eligibility: checked.eligibility, summary: checked.summary, proofread: checked.proofread,
     keep: [...inv.keep].map(id => ({ id, name: entryName(entriesOf(inv).find(x => x.e.id === id).e) })),
-    always: inv.facts.filter(f => f.always).map(({ ref, text }) => ({ ref, text })),
+    always: always.map(({ ref, text, who }) => ({ ref, text, who })),
     conflicts: dateConflicts(fitted.doc, inv.facts),
   };
 }
@@ -559,32 +701,50 @@ export function checklist(record, found) {
   const edited = everyLine.filter(b => b.state === 'edited').length;
   const tooBold = everyLine.filter(b => b.bold.join('').length > b.text.length * 0.45);
   const gone = record.keep.filter(k => !doc.sections.some(s => s.entries.some(e => e.id === k.id)));
-  const sources = new Set(everyLine.flatMap(b => b.sources.map(s => s.id)));
-  const unused = record.always.filter(f => !sources.has(f.ref));
+  const unused = record.always.filter(f => !everyLine.some(b => tells(b, f)));
+  // Nothing left that nuj may cut by itself.
+  const allPromised = everyLine.every(b => record.always.some(f => tells(b, f)) || record.keep.some(k => doc.sections.some(s => s.entries.some(e => e.id === k.id && e.bullets.includes(b)))));
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const check = (id, label, pass, note = '') => ({ id, label, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail', note });
   const full = found.reach >= 0.85;
   const lost = found.lost ?? [];
   return [
     check('pages', want === 1 ? 'Fits on one page, and fills it' : `Fits on ${want} pages`, found.pages <= want && (want > 1 || full),
-      found.pages > want ? `It runs to ${many(found.pages, 'page')}. Take out a line or two.`
+      found.pages > want && allPromised && record.always.length + record.keep.length ? `It runs to ${many(found.pages, 'page')}, and everything on it is something you always use or keep. Take out a line, turn off Always for one in My facts, or tailor again with two pages.`
+        : found.pages > want ? `It runs to ${many(found.pages, 'page')}. Take out a line or two.`
         : want === 1 && !full ? `It fills ${Math.round(found.reach * 100)}% of the page. ${record.cut?.length ? 'Put back a line, or add' : 'Add'} more to My facts.` : ''),
     check('size', `Body text is ${BODY} point`, found.sizes.filter(x => x !== 20).every(x => Math.abs(x - BODY) < 0.2)),
     check('backed', 'Every line is backed by your resume or facts', edited ? null : true,
       [heldBack && `${many(heldBack, 'line')} said more than you did, so your own words were kept.`, edited && `${many(edited, 'line')} you edited yourself ${edited === 1 ? "isn't" : "aren't"} checked.`].filter(Boolean).join(' ')),
-    check('second', 'A second read for exaggeration', record.proofread === true ? true : null, record.proofread === true ? '' : record.proofread === 'demo' ? 'Off in the demo, which has no AI.' : "The AI couldn't do it this time. Read the changed lines closely."),
+    secondRead(record.proofread, everyLine.filter(b => b.unread).length, check),
     check('bullets', 'Bullets lead with what you did', !weak.length, weak.length ? `${many(weak.length, 'bullet')} still ${weak.length === 1 ? 'reads' : 'read'} like a duty.` : `${withFigure} of ${bullets.length} give a number.`),
     check('joined', 'One accomplishment a bullet, no semicolons', !joined.length, joined.length ? `${many(joined.length, 'line')} ${joined.length === 1 ? 'has' : 'have'} a semicolon.` : ''),
     check('bold', 'Only key figures are bold', !tooBold.length),
     ...(skills.length ? [check('skills', 'Each skills line fits on one line', found.skillsOneLine)] : []),
     ...(record.keep.length ? [check('keep', 'Everything you always keep is there', !gone.length, gone.map(k => k.name).join(', '))] : []),
-    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.map(f => `"${clip(f.text, 70)}"`).join(', '))] : []),
+    ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back if it's under Left out, or tailor again. To leave it off, turn off Always use in My facts.` : '')] : []),
     check('tidy', 'Nothing overlaps or runs off the page', found.tidy),
     check('readable', 'Hiring software can read every line', found.readable),
     check('letters', 'Every letter is in the PDF', !lost.length, lost.length ? `The PDF can't show ${lost.slice(0, 3).map(x => `"${x.letters.slice(0, 12)}" in ${x.where}`).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more places` : ''}. Send the Word file, or write ${lost.length === 1 ? 'it' : 'them'} another way.` : ''),
     check('word', 'The Word file says the same as the PDF', found.sameWords, found.sameWords === false && lost.length ? "It has the letters the PDF can't show." : ''),
     ...(record.conflicts.length ? [check('dates', 'Dates agree', false, `Your resume says ${record.conflicts[0].resume} and your facts say ${record.conflicts[0].fact}. Choose one.`)] : []),
   ];
+}
+
+// Whether every changed line on the page was read a second time. Only a complete read passes.
+// `proof`: what proofread() gave ('demo' in the demo; true or false on resumes made before it
+// counted lines). `unread`: how many lines now on the page it gave no answer for.
+const NOT_READ = {
+  busy: 'The AI was too busy to do it. Read the changed lines closely.',
+  timeout: 'The AI took too long to do it. Read the changed lines closely.',
+  failed: "The AI couldn't do it this time. Read the changed lines closely.",
+  demo: 'Off in the demo, which has no AI.',
+};
+function secondRead(proof, unread, check) {
+  const state = proof === true ? 'complete' : proof?.state ?? (proof === 'demo' ? 'demo' : 'failed');
+  if (state === 'complete' || (state === 'incomplete' && !unread)) return check('second', 'A second read for exaggeration', true);
+  return check('second', 'A second read for exaggeration', null,
+    NOT_READ[state] ?? `The AI skipped ${unread} changed ${unread === 1 ? 'line, marked' : 'lines, marked'} "Not read twice". Make sure ${unread === 1 ? "it's" : "they're"} true.`);
 }
 
 // ---- the demo, with no AI ---------------------------------------------------------------------

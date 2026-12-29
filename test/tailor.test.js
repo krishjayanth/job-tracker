@@ -150,13 +150,13 @@ test('the second read can put a line right, but not past the same checks', async
   const [a, b] = out.doc.sections.flatMap(s => s.entries).find(e => e.title === 'Harbor Labs').bullets;
   assert.equal(a.text, 'Cut API calls by 40% by adding a Redis cache to FastAPI services');
   assert.equal(b.text, 'Fixed 12 bugs reported by users', 'a fix that invents something is no fix');
-  assert.equal(out.proofread, true);
+  assert.deepEqual(out.proofread, { state: 'complete', asked: 2, read: 2 });
 
   // When the second read fails, the resume says it wasn't done.
   const alone = await writeTailored(inv, { posting: POSTING }, { client: stand(
     answer([{ id: labs.id, bullets: [bullet([labs.bullets[0].id], 'Reduced API calls by 40% with a Redis cache')] }]), Object.assign(new Error('x'), { status: 500 }),
   ) });
-  assert.equal(alone.proofread, false);
+  assert.deepEqual(alone.proofread, { state: 'failed', asked: 1, read: 0 });
 });
 
 // A resume too long for a page, to see what goes.

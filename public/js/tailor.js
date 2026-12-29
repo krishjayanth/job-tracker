@@ -22,19 +22,26 @@ const TAILOR_STEPS = [
   ['fitting', 'Fitting the page and checking the files'],
 ];
 
-// The tabs at the top of the page. Without the AI there's nothing to tailor with.
+// Making a new one takes the AI and a resume to make it from. Looking at, changing and
+// downloading the ones already made takes neither.
+const canTailor = () => Boolean(resume.ai?.available && resume.versions.length);
+
+// The tabs at the top of the page.
 function resumeTabsHtml() {
-  const tabs = [...(resume.ai?.available ? [['tailor', 'Tailor to a job']] : []), ['facts', 'My facts'], ['versions', 'Versions and review']];
+  const tabs = [...(resume.ai?.available || resume.tailor.list.length ? [['tailor', 'Tailor to a job']] : []), ['facts', 'My facts'], ['versions', 'Versions and review']];
   if (!tabs.some(([id]) => id === resumeTab)) resumeTab = tabs.at(-1)[0];
   return `<div class="resume-tabs" role="group" aria-label="Resume sections">${tabs.map(([id, label]) =>
     `<button type="button" data-resume-tab="${id}" aria-pressed="${resumeTab === id}">${label}</button>`).join('')}</div>`;
 }
 
-const resumeTabBody = () => (resumeTab === 'tailor' ? tailorTabHtml() : resumeTab === 'facts' ? factsTabHtml() : versionsHtml() + resumeReviewHtml());
+const resumeTabBody = () => (resumeTab === 'tailor' ? tailorTabHtml() : resumeTab === 'facts' ? factsTabHtml()
+  : resume.versions.length ? versionsHtml() + resumeReviewHtml() : resumeEmptyHtml());
 
 function tailorTabHtml() {
   if (tailorOpen && tailorRecord?.id === tailorOpen) return tailorRecordHtml(tailorRecord);
-  return tailorFormHtml() + tailorListHtml();
+  if (canTailor()) return tailorFormHtml() + tailorListHtml();
+  // With no resume to work from, the ones already made come first.
+  return tailorListHtml() + (resume.versions.length ? `<p class="hint">New ones can't be made right now, because the AI isn't set up on this server. The ones you have still work.</p>` : resumeEmptyHtml());
 }
 
 // ---- the job description ----
@@ -108,13 +115,14 @@ function tailorRecordHtml(t) {
     return `<section class="panel">${head()}
       <ol class="tailor-steps" role="status" aria-label="Making your resume">${TAILOR_STEPS.map(([, label], i) =>
         `<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}><i aria-hidden="true">${i < at ? icon('check') : ''}</i><span class="${i === at ? 'shimmer' : ''}">${label}</span></li>`).join('')}</ol>
-      <p class="hint">This takes a minute or two. You can leave this page and come back.</p></section>`;
+      <p class="hint">This usually takes a minute or two. You can leave this page and come back.</p>
+      <div class="job-actions"><button class="btn btn-sm btn-quiet" type="button" data-tailor-cancel>Stop</button></div></section>`;
   }
   if (t.state === 'failed') {
     return `<section class="panel">${head()}
       <p class="resume-error">${icon('alert')}${esc(t.error)}</p>
-      <div class="job-actions"><button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>
-        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">It didn't use one of today's runs.</span></div></section>`;
+      <div class="job-actions">${canTailor() ? '<button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>' : ''}
+        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">${t.usedRun ? "It used one of today's runs, since the AI had already started." : "It didn't use one of today's runs."}${canTailor() ? '' : ' To try again, add your resume first.'}</span></div></section>`;
   }
   const applied = state.applications.some(a => a.id === t.applicationId);
   return `
@@ -128,16 +136,31 @@ function tailorRecordHtml(t) {
       ${t.company ? '' : `<form class="tailor-name" data-tailor-name><label for="tl-name">Which company is this for? It names the files.</label><input id="tl-name" name="company" maxlength="200" autocomplete="off" required data-tailor-field="name"><button class="btn btn-sm" type="submit">Save</button></form>`}
       ${dateChoiceHtml(t)}
       <div class="tailor-grid">
-        <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. Its lines are listed under What changed."></div>
-        <div class="tailor-side">
+        <div class="tailor-side tailor-first">
           ${t.summary ? `<p class="tailor-summary">${esc(t.summary)}</p>` : ''}
           ${eligibilityHtml(t)}
           ${checksHtml(t)}
+        </div>
+        <div class="tailor-preview">
+          <details class="tl-passed tailor-text" data-keep-open="text" ${resumeShowAll.text ? 'open' : ''}><summary>Read it as text${icon('chevron')}</summary>${tailorTextHtml(t.doc)}</details>
+          <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. The same words are under Read it as text."></div>
+        </div>
+        <div class="tailor-side">
           ${requirementsHtml(t)}
           ${changesHtml(t)}
         </div>
       </div>
     </section>`;
+}
+
+// The page's words in the order they're printed, for a screen reader or a small screen.
+function tailorTextHtml(doc) {
+  const line = parts => esc(parts.filter(Boolean).join(', '));
+  return `<div class="tailor-words"><p><strong>${esc(doc.name)}</strong></p>${doc.contact.length ? `<p>${esc(doc.contact.map(c => c.text).join(' | '))}</p>` : ''}
+    ${doc.sections.filter(s => s.entries.length || s.skills.length).map(s => `<h3>${esc(s.title)}</h3>
+      ${s.skills.map(k => `<p>${k.label ? `<strong>${esc(k.label)}:</strong> ` : ''}${esc(k.items.join(', '))}</p>`).join('')}
+      ${s.entries.map(e => `${e.title ? `<h4>${line([e.title, e.tech, e.right])}</h4>` : ''}${e.subtitle || e.subright ? `<p>${line([e.subtitle, e.subright])}</p>` : ''}
+        ${e.bullets.length ? `<ul>${e.bullets.map(b => `<li>${esc(b.text)}</li>`).join('')}</ul>` : ''}`).join('')}`).join('')}</div>`;
 }
 
 const tailorBlock = (id, title, count, body) => `
@@ -177,12 +200,24 @@ function checksHtml(t) {
 
 function requirementsHtml(t) {
   if (!t.requirements.length) return '';
-  const missing = t.requirements.filter(r => r.status === 'missing'), shown = t.requirements.filter(r => r.status === 'shown');
+  const missing = t.requirements.filter(r => r.status === 'missing'), unsure = t.requirements.filter(r => r.status === 'unverified');
+  // `onPage` false: it's on the resume this was made from, but nothing on this page shows it.
+  const shown = t.requirements.filter(r => r.status === 'shown' && r.onPage !== false), off = t.requirements.filter(r => r.status === 'shown' && r.onPage === false);
   const chip = (r, cls) => `<span class="fit-chip ${cls}" ${r.evidence[0] ? `title="${esc(r.evidence[0])}"` : ''}>${esc(r.text)}${r.kind === 'nice' ? ' <i>bonus</i>' : ''}</span>`;
-  return tailorBlock('match', 'What the job asks for', `${shown.length} of ${t.requirements.length}`, `
-    ${missing.length ? `<div class="fit-group"><span class="fit-label">Not in your resume or facts</span><div class="fit-chips">${missing.map(r => chip(r, 'gap')).join('')}</div>
-      <p class="hint">If you've done one of these, <button class="meta-link" type="button" data-resume-tab="facts">add it to My facts</button> and tailor again. nuj won't add it for you.</p></div>` : ''}
-    ${shown.length ? `<div class="fit-group"><span class="fit-label">You show</span><div class="fit-chips">${shown.map(r => chip(r, 'have')).join('')}</div></div>` : ''}`);
+  const group = (label, list, cls, hint = '') => (list.length ? `<div class="fit-group"><span class="fit-label">${label}</span><div class="fit-chips">${list.map(r => chip(r, cls)).join('')}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</div>` : '');
+  return tailorBlock('match', 'What the job asks for', `${shown.length} of ${t.requirements.length}`,
+    group('Not in your resume or facts', missing, 'gap', `If you've done one of these, <button class="meta-link" type="button" data-resume-tab="facts">add it to My facts</button> and tailor again. nuj won't add it for you.`)
+    + (unsure.length ? `<div class="fit-group"><span class="fit-label">Check these yourself</span><ul class="tl-unsure">${unsure.map(r => `<li><strong>${esc(r.text)}</strong> <span class="hint">The AI pointed to “${esc(r.evidence[0])}”, which may not show it.</span></li>`).join('')}</ul></div>` : '')
+    + group('Yours, but not on this page', off, 'gap', 'Put its line back from Left out if this job needs it.')
+    + group('This page shows', shown, 'have'));
+}
+
+// What a line rests on, beyond the wording it replaced: every line of the resume and every fact.
+function sourcesHtml(b) {
+  const more = (b.sources ?? []).filter(s => s.text !== b.text && s.text !== b.was);
+  if (!more.length) return '';
+  return `<div class="tl-sources"><span>${b.was && b.was !== b.text ? 'Also based on' : 'Based on'}</span><ul>${more.map(s =>
+    `<li>${esc(s.text)} <span class="v-tag">${s.fact ? 'My facts' : 'Your resume'}</span>${s.who === 'team' ? ' <span class="v-tag">Team</span>' : ''}</li>`).join('')}</ul></div>`;
 }
 
 const LINE_STATE = { rewritten: 'Reworded', new: 'From My facts', heldback: 'Kept your words', edited: 'Edited by you', same: 'Your words' };
@@ -196,8 +231,10 @@ function changeHtml(b) {
   const name = esc(b.text.slice(0, 60));
   return `<li class="tl-line ${b.state}">
     <span class="tl-state">${LINE_STATE[b.state]}</span>
-    ${changed ? `<p class="fix-from">${esc(b.was)}</p>` : ''}
+    ${changed ? `<p class="fix-from"><span class="sr-only">Before: </span>${esc(b.was)}</p>` : ''}
     <p class="tl-text">${esc(b.text)}</p>
+    ${sourcesHtml(b)}
+    ${b.unread ? '<p class="hint">Not read twice: the AI gave no second opinion on this one. Make sure it\'s true.</p>' : ''}
     ${b.state === 'heldback' ? `<p class="hint">The AI wrote “${esc(b.tried)}” but ${esc(b.why)}.</p>` : ''}
     <div class="sg-actions">
       <button class="btn btn-sm btn-quiet" type="button" data-tailor-line-edit="${esc(b.id)}" aria-label="Edit: ${name}">Edit</button>
@@ -287,7 +324,8 @@ function factsTabHtml() {
       <form class="fact-form" data-fact-form>
         <div class="tailor-fields two">
           <div class="field"><label for="ft-about">About</label><select id="ft-about" data-fact-field="about">
-            ${option('', 'Me, or anything')}${entries.map(e => option(e.name, e.name)).join('')}${option('+', 'Something not on my resume')}</select></div>
+            ${option('', 'Me, or anything')}${entries.map(e => option(e.name, e.name)).join('')}${option('+', 'Something not on my resume')}</select>
+            ${d.about ? '' : '<span class="hint">Used in a short Additional section at the end. If it belongs to a job or project, choose that instead.</span>'}</div>
           ${d.about === '+' ? `<div class="field"><label for="ft-other">What is it called?</label><input id="ft-other" maxlength="120" autocomplete="off" data-fact-field="other" value="${esc(d.other)}" placeholder="e.g. Trail Finder app"></div>` : ''}
         </div>
         <div class="field wide"><label for="ft-text">Facts, one on each line</label>
@@ -311,15 +349,26 @@ function factsTabHtml() {
     </section>` : ''}`;
 }
 
+// Saves one change to My facts or the always-keep list. If they were changed in another tab
+// since this page last looked, the same change is made to the newer list instead, so neither
+// tab's is lost. `change` may run more than once, so it only touches what it's given.
 async function saveFacts(change) {
-  const { facts, keep } = resume.tailor;
-  const next = { facts: structuredClone(facts), keep: [...keep] };
-  change(next);
-  const saved = await api('PUT', '/api/facts', next);
-  Object.assign(resume.tailor, saved);
+  for (let tries = 1; ; tries++) {
+    const { facts, keep, rev } = resume.tailor;
+    const next = { facts: structuredClone(facts), keep: [...keep], rev };
+    try {
+      change(next);
+      Object.assign(resume.tailor, await api('PUT', '/api/facts', next));
+      break;
+    } catch (err) {
+      if (err.data?.current) Object.assign(resume.tailor, err.data.current);
+      if (err.data?.current && tries < 4) continue;
+      if (tries > 1) renderResume(); // shows what the other tab changed
+      throw err;
+    }
+  }
   resumeJson = '';
   await loadResume();
-  return { facts, keep }; // as it was, for Undo
 }
 
 // ---- doing things ----
@@ -372,7 +421,7 @@ $('#view-resume').addEventListener('submit', async e => {
       btn.disabled = true;
       btn.classList.add('busy');
       try {
-        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId });
+        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId, replaces: tailorDraft.replaces });
         state.ai = ai;
         tailorOpen = id;
         tailorDraft = {};
@@ -411,7 +460,14 @@ $('#view-resume').addEventListener('submit', async e => {
       const { who, always } = factDraft;
       const draft = factDraft;
       factDraft = { about: draft.about, other: draft.other, text: '', who: 'me', always: false };
-      await saveFacts(x => x.facts.push(...lines.map(text => ({ about, text, who, always })))).catch(err => { factDraft = draft; throw err; });
+      await saveFacts(x => {
+        for (const text of lines) {
+          // Already there when an earlier try was saved but its answer never arrived.
+          const same = x.facts.find(f => f.about === about && f.text === text.replace(/\s+/g, ' '));
+          if (same) Object.assign(same, { who, always });
+          else x.facts.push({ about, text, who, always });
+        }
+      }).catch(err => { factDraft = draft; throw err; });
       toast(lines.length === 1 ? 'Added the fact' : `Added ${lines.length} facts`);
       $('#ft-text')?.focus();
     } catch (err) { toast(err.message); }
@@ -421,13 +477,18 @@ $('#view-resume').addEventListener('submit', async e => {
 $('#view-resume').addEventListener('change', async e => {
   const { keep, factAlways } = e.target.dataset;
   if (keep === undefined && factAlways === undefined) return;
+  const on = e.target.checked;
   try {
     await saveFacts(x => {
-      if (keep !== undefined) x.keep = e.target.checked ? [...x.keep, keep] : x.keep.filter(k => k !== keep);
-      else x.facts.find(f => f.id === factAlways).always = e.target.checked;
+      if (keep !== undefined) x.keep = on ? [...x.keep, keep] : x.keep.filter(k => k !== keep);
+      else {
+        const fact = x.facts.find(f => f.id === factAlways);
+        if (!fact) throw new Error('That fact was deleted in another tab');
+        fact.always = on;
+      }
     });
   } catch (err) {
-    e.target.checked = !e.target.checked;
+    e.target.checked = !on;
     toast(err.message);
   }
 });
@@ -467,9 +528,16 @@ $('#view-resume').addEventListener('click', async e => {
   if (at('[data-tailor-retry]')) {
     const { posting, company, role, url, versionId, applicationId, pagesWanted } = tailorRecord;
     const { id } = tailorRecord;
-    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted) };
+    // `replaces`: the failed one goes when the new one has started, not before.
+    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted), replaces: id };
     tailorOpen = null;
-    await api('DELETE', `/api/tailored/${id}`).catch(() => {}); // the new one takes its place
+    resumeJson = '';
+    return loadResume();
+  }
+  const cancel = at('[data-tailor-cancel]');
+  if (cancel) {
+    cancel.disabled = true;
+    try { state.ai = (await api('POST', `/api/tailored/${tailorOpen}/cancel`)).ai; } catch (err) { toast(err.message); }
     resumeJson = '';
     return loadResume();
   }
@@ -504,8 +572,13 @@ $('#view-resume').addEventListener('click', async e => {
   const gone = at('[data-fact-delete]');
   if (gone) {
     try {
-      const before = await saveFacts(x => { x.facts = x.facts.filter(f => f.id !== gone.dataset.factDelete); });
-      toast('Deleted the fact', () => saveFacts(x => Object.assign(x, structuredClone(before))));
+      const id = gone.dataset.factDelete;
+      const at = resume.tailor.facts.findIndex(f => f.id === id);
+      const fact = resume.tailor.facts[at];
+      if (!fact) return undefined; // clicked twice: it's already gone
+      await saveFacts(x => { x.facts = x.facts.filter(f => f.id !== id); });
+      // Undo puts back this one fact, not the whole list as it was.
+      toast('Deleted the fact', () => saveFacts(x => { if (!x.facts.some(f => f.id === id)) x.facts.splice(at, 0, fact); }));
     } catch (err) { toast(err.message); }
   }
   return undefined;

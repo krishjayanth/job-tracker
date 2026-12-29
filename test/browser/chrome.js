@@ -92,6 +92,13 @@ export async function launch() {
           }
           throw new Error(`Never happened: ${what}. Problems on the page: ${problems.join('; ') || 'none'}`);
         },
+        // A real key press, which goes wherever the focus is.
+        async press(key) {
+          const text = { Enter: '\r', ' ': ' ' }[key];
+          const code = { Tab: 9, Enter: 13, ' ': 32 }[key];
+          await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, ...(text && { text }) });
+          await cmd('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+        },
         close: () => send('Target.closeTarget', { targetId }),
       };
     },

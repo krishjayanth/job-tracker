@@ -358,8 +358,8 @@ export function takeOut(section, entry, bullet, why) {
 }
 
 // What to lose next: the least important bullet, sparing jobs that have few left, then
-// schooling. Nothing from what the person always keeps.
-function leastNeeded(doc, keep) {
+// schooling. Nothing from what the person always keeps, and no line that's `needed`.
+function leastNeeded(doc, keep, needed) {
   let worst = null;
   const weigh = (s, e, b, score) => { if (!worst || score <= worst.score) worst = { s, e, b, score }; };
   for (const s of doc.sections) {
@@ -368,7 +368,7 @@ function leastNeeded(doc, keep) {
       if (keep.has(e.id)) continue;
       const few = e.bullets.length === 1 ? 1.5 : e.bullets.length === 2 ? 0.5 : 0;
       if (!e.bullets.length && !isEducation(s)) weigh(s, e, null, 2);
-      for (const b of e.bullets) weigh(s, e, b, (b.priority ?? 3) + few + (isEducation(s) ? 3 : 0));
+      for (const b of e.bullets) if (!needed(b)) weigh(s, e, b, (b.priority ?? 3) + few + (isEducation(s) ? 3 : 0));
     }
   }
   return worst;
@@ -378,7 +378,7 @@ function leastNeeded(doc, keep) {
 // `spare` lines (things left out that could come back) fill a page that comes out short.
 // Without it only the spacing changes: after someone edits by hand, nothing of theirs goes
 // without asking. Returns { doc, cut, cutSkills, spacing, pages, fill }.
-export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true, spare = [] } = {}) {
+export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true, spare = [], needed = () => false } = {}) {
   const m = await loadMeasurer(source, spare);
   const doc = structuredClone(source);
   const cutSkills = trimSkills(doc, m);
@@ -386,7 +386,7 @@ export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true,
   const close = () => layout(doc, spacingAt(0), m);
   if (trim) {
     while (close().pages > pages) {
-      const next = leastNeeded(doc, keep);
+      const next = leastNeeded(doc, keep, needed);
       if (!next) break;
       cut.unshift(takeOut(next.s, next.e, next.b, 'space'));
     }
