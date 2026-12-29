@@ -344,18 +344,24 @@ function factsTabHtml() {
     </section>
     ${entries.length ? `<section class="panel" aria-labelledby="keep-title">
       <div class="panel-head"><div class="head-text"><h2 id="keep-title">Always keep</h2>
-        <span class="hint">These stay on every tailored resume with all their bullets, even when space is short.</span></div></div>
-      <ul class="keep-list">${entries.map(e => `<li><label><input type="checkbox" data-keep="${esc(e.kept ?? e.key)}" ${e.kept ? 'checked' : ''}><span>${esc(e.name)}</span></label></li>`).join('')}</ul>
+        <span class="hint">These stay on every tailored resume with all their bullets, even when space is short. Or choose exactly how many bullets one gets.</span></div></div>
+      <ul class="keep-list">${entries.map(e => `<li><label><input type="checkbox" data-keep="${esc(e.kept ?? e.key)}" ${e.kept ? 'checked' : ''}><span>${esc(e.name)}</span></label>${e.kept ? keepCountHtml(e) : ''}</li>`).join('')}</ul>
     </section>` : ''}`;
 }
+
+const keepCountHtml = e => {
+  const n = resume.tailor.counts?.[e.kept];
+  return `<select data-keep-count="${esc(e.kept)}" aria-label="Bullets for ${esc(e.name)}"><option value="">All its bullets</option>${Array.from({ length: 8 }, (_, i) =>
+    `<option value="${i + 1}" ${n === i + 1 ? 'selected' : ''}>Exactly ${i + 1}</option>`).join('')}</select>`;
+};
 
 // Saves one change to My facts or the always-keep list. If they were changed in another tab
 // since this page last looked, the same change is made to the newer list instead, so neither
 // tab's is lost. `change` may run more than once, so it only touches what it's given.
 async function saveFacts(change) {
   for (let tries = 1; ; tries++) {
-    const { facts, keep, rev } = resume.tailor;
-    const next = { facts: structuredClone(facts), keep: [...keep], rev };
+    const { facts, keep, counts, rev } = resume.tailor;
+    const next = { facts: structuredClone(facts), keep: [...keep], counts: { ...counts }, rev };
     try {
       change(next);
       Object.assign(resume.tailor, await api('PUT', '/api/facts', next));
@@ -476,6 +482,12 @@ $('#view-resume').addEventListener('submit', async e => {
 
 $('#view-resume').addEventListener('change', async e => {
   const { keep, factAlways } = e.target.dataset;
+  const { keepCount } = e.target.dataset;
+  if (keepCount !== undefined) {
+    try { await saveFacts(x => { if (e.target.value) x.counts[keepCount] = Number(e.target.value); else delete x.counts[keepCount]; }); }
+    catch (err) { toast(err.message); renderResume(); }
+    return;
+  }
   if (keep === undefined && factAlways === undefined) return;
   const on = e.target.checked;
   try {

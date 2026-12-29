@@ -3,7 +3,7 @@
 // Stop, a restart) it reaches one of them, so the page never waits for something that isn't
 // coming.
 import { clientFor, structureResume, aiStatus, giveBackRun } from './ai.js';
-import { inventoryOf, writeTailored, demoTailored, finish } from './tailor.js';
+import { inventoryOf, writeTailored, demoTailored, finish, mend } from './tailor.js';
 import { filesFor } from './tailoredfiles.js';
 import { tailoredFor, updateTailored, sectionsKey, rememberSections } from './tailored.js';
 import { recordError } from './errors.js';
@@ -61,7 +61,7 @@ async function make(user, record, version, stop, { demo = false, given, limitMs 
   let client = null;
   try {
     client = demo ? null : await clientFor(() => aiStatus(user, { demo }).consent, given, { signal: stop.signal, waitMs });
-    const { facts, keep, sections: read } = await tailoredFor(user.id);
+    const { facts, keep, counts, sections: read } = await tailoredFor(user.id);
     const hash = sectionsKey(version.text);
     let sections = read[hash] ?? null;
     if (!sections && !demo) {
@@ -69,14 +69,21 @@ async function make(user, record, version, stop, { demo = false, given, limitMs 
       sections = (await structureResume(version.text, { client }).catch(() => null))?.sections ?? null;
       if (sections) await rememberSections(user.id, hash, sections);
     }
-    const inv = inventoryOf({ text: version.text, sections, facts, keep });
+    const inv = inventoryOf({ text: version.text, sections, facts, keep, counts });
     const job = { posting: record.posting, company: record.company, role: record.role };
     let steps = Promise.resolve();
     const checked = demo ? demoTailored(inv, job) : await writeTailored(inv, job, { client, onStep: name => { steps = steps.then(() => step(name)); steps.catch(() => {}); } });
     await steps;
     await step('fitting');
-    const done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
-    const { checks } = await filesFor(user.id, { ...record, ...done });
+    let done = { ...await finish(checked, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
+    let { checks } = await filesFor(user.id, { ...record, ...done });
+    if (client) {
+      // One more go at what the checks found. The resume is already good enough to keep, so
+      // nothing that goes wrong here loses it.
+      const better = await mend({ ...done, checks }, inv, { client }).catch(() => null);
+      client.stillAllowed();
+      if (better) { ({ checks, ...done } = better); await filesFor(user.id, { ...record, ...done }); }
+    }
     return await save(t => {
       Object.assign(t, done, { checks, state: 'ready', step: null, updatedAt: new Date().toISOString(), company: t.company || checked.company, role: t.role || checked.role });
     });
