@@ -198,6 +198,7 @@ function changeHtml(b) {
     <span class="tl-state">${LINE_STATE[b.state]}</span>
     ${changed ? `<p class="fix-from">${esc(b.was)}</p>` : ''}
     <p class="tl-text">${esc(b.text)}</p>
+    ${b.unread ? '<p class="hint">Not read twice: the AI gave no second opinion on this one. Make sure it\'s true.</p>' : ''}
     ${b.state === 'heldback' ? `<p class="hint">The AI wrote “${esc(b.tried)}” but ${esc(b.why)}.</p>` : ''}
     <div class="sg-actions">
       <button class="btn btn-sm btn-quiet" type="button" data-tailor-line-edit="${esc(b.id)}" aria-label="Edit: ${name}">Edit</button>
