@@ -33,7 +33,7 @@ import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT } from './src/ai.js';
 import { inventoryOf, entryKey, entryFor, writeTailored, demoTailored, finish } from './src/tailor.js';
 import { filesFor, forgetFiles } from './src/tailoredfiles.js';
-import { tailoredFor, updateTailored, checkFacts, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
+import { tailoredFor, updateTailored, checkFacts, saveFacts, factsRev, linkApplication, sectionsKey, rememberSections, tailoredMeta, fileName, applyEdit, MAX_TAILORED } from './src/tailored.js';
 import { ask, pendingFor, answer, skip, stopAsking, listAsks, summarize, markRead, unreadCount } from './src/feedback.js';
 import { authEnabled, checkAuthConfig, isAllowed, markSignup, openSignup, requireLogin, signedIn, startSession, endSession, oauthState, checkOAuthState } from './src/auth.js';
 
@@ -1072,7 +1072,7 @@ async function tailorPage(user, current) {
   const inv = current && inventoryOf({ text: current.text, sections: sections[sectionsKey(current.text)] ?? null });
   const entries = (inv?.sections ?? []).flatMap(s => s.entries).filter(e => e.title || e.subtitle);
   return {
-    facts, keep,
+    facts, keep, rev: factsRev({ facts, keep }),
     // `kept`: what it's called in the always-keep list, if it's there.
     entries: entries.map(e => ({ key: entryKey(e), name: [e.title, e.subtitle].filter(Boolean).join(', '), kept: keep.find(k => entryFor(k, entries) === e) ?? null })),
     list: list.map(tailoredMeta).reverse(),
@@ -1082,9 +1082,11 @@ async function tailorPage(user, current) {
 app.put('/api/facts', async (req, res) => {
   const { facts, keep, error } = checkFacts(req.body);
   if (error) return res.status(400).json({ error });
-  await updateTailored(req.account.id, data => { Object.assign(data, { facts, keep }); });
+  const saved = await saveFacts(req.account.id, { facts, keep, rev: req.body.rev });
+  // `current` lets the page make the same change to the newer list and save again.
+  if (saved.error) return res.status(409).json(saved);
   broadcast(req.account.id, 'tailored');
-  res.json({ facts, keep });
+  res.json(saved);
 });
 
 app.post('/api/tailored', async (req, res) => {
@@ -1235,20 +1237,11 @@ app.delete('/api/tailored/:id', async (req, res) => {
 // counts toward the version it was made from.
 app.post('/api/tailored/:id/application', async (req, res) => {
   const user = req.account;
-  const record = await findTailored(req);
-  if (record?.state !== 'ready') return res.status(404).json({ error: "That tailored resume isn't ready" });
-  if (user.store.applications.some(a => a.id === record.applicationId)) return res.json({ id: record.applicationId });
-  const company = record.company.trim();
-  if (!company) return res.status(400).json({ error: 'Add the company name first' });
-  const a = user.store.createApplication({ company, role: record.role, url: record.url });
-  a.events.push({ id: newId(), date: new Date().toISOString(), stage: 'applied', manual: true, subject: 'Added manually' });
-  Object.assign(a, { posting: record.posting, tailoredId: record.id });
-  if ((await listVersions(user.id)).some(v => v.id === record.versionId)) a.resumeId = record.versionId;
-  refresh(a);
-  changed(user);
-  await patchTailored(user.id, record.id, t => { t.applicationId = a.id; });
-  broadcast(user.id, 'tailored');
-  res.json({ id: a.id });
+  const versions = await listVersions(user.id);
+  // Open pages are told even if the second save fails: the application is there by then.
+  const { id, error, status } = await linkApplication(user.store, user.id, req.params.id, { versions }).finally(() => { broadcast(user.id); broadcast(user.id, 'tailored'); });
+  if (error) return res.status(status).json({ error });
+  res.json({ id });
 });
 
 // How well the resume this went out with fits its pasted job description.
