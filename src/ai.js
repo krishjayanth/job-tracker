@@ -42,27 +42,43 @@ async function openai() {
 // The same client for one person's work, which asks `allowed()` before every request, a second
 // try included: a resume takes several over a minute or two, and once someone says nuj may no
 // longer send theirs, nothing more goes. (The library's own retries are off, since it can't ask.)
-export async function clientFor(allowed, given, { waitMs = 800 } = {}) {
+// `signal` ends a request at once, even one that would never answer: aborted with 'cancelled'
+// when the person stops the work, with anything else when its time is up. sent(): how many
+// requests went out.
+export async function clientFor(allowed, given, { waitMs = 800, signal } = {}) {
   const c = given ?? await openai();
+  let sent = 0;
+  const stopped = () => (signal.reason === 'cancelled' ? Object.assign(new Error('You stopped this one'), { kind: 'cancelled' }) : Object.assign(new Error('Timed out: the time for this resume is up'), { kind: 'timeout' }));
+  const orStop = answer => (!signal ? answer : new Promise((resolve, reject) => {
+    const end = () => reject(stopped());
+    if (signal.aborted) end();
+    signal.addEventListener('abort', end, { once: true });
+    answer.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
+  }));
   const stillAllowed = () => {
+    if (signal?.reason === 'cancelled') throw stopped();
     if (!allowed()) throw Object.assign(new Error('The AI was stopped, because you no longer allow nuj to send your resume to OpenAI'), { kind: 'consent' });
   };
   const create = async request => {
     for (let tries = 1; ; tries++) {
       stillAllowed();
       try {
-        return await c.chat.completions.create(request, { maxRetries: 0 });
+        if (signal?.aborted) throw stopped();
+        sent++;
+        return await orStop(c.chat.completions.create(request, { maxRetries: 0, ...(signal && { signal }) }));
       } catch (err) {
+        if (err.kind) throw err;
         const passing = err.status === undefined || [408, 409, 429].includes(err.status) || err.status >= 500;
         // As long as OpenAI asks for, if that's soon enough to be worth waiting.
         const header = name => Number(err.headers?.get?.(name) ?? err.headers?.[name]) || 0;
         const asked = header('retry-after-ms') || header('retry-after') * 1000;
         if (tries > 1 || !passing || asked > 30_000) throw err;
-        await new Promise(r => setTimeout(r, asked || waitMs));
+        let timer;
+        try { await orStop(new Promise(r => { timer = setTimeout(r, asked || waitMs); })); } finally { clearTimeout(timer); }
       }
     }
   };
-  return { chat: { completions: { create } }, stillAllowed };
+  return { chat: { completions: { create } }, stillAllowed, sent: () => sent };
 }
 
 // ---- the daily limit --------------------------------------------------------------
@@ -139,6 +155,15 @@ export async function reserveRun(user) {
   };
 }
 
+// The same later on, for a run that a restart cut short. Only on the day it was taken: the
+// next day starts from nothing.
+export async function giveBackRun(user, takenAt) {
+  if (String(takenAt).slice(0, 10) !== today()) return;
+  const usage = user.store.db.insights?.usage;
+  if (usage?.day === today()) { usage.count = Math.max(0, usage.count - 1); user.store.save(); }
+  await updateServer(u => { u.runs = Math.max(0, u.runs - 1); });
+}
+
 export const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
 // ---- calling the model ------------------------------------------------------------
@@ -156,7 +181,7 @@ export async function ask({ name, schema, system, user: content, client: given, 
       messages: [{ role: 'system', content: system }, { role: 'user', content }],
     });
   } catch (err) {
-    if (err.kind === 'consent') throw err; // the person's choice, not something that went wrong
+    if (['consent', 'cancelled'].includes(err.kind)) throw err; // the person's choice, not something that went wrong
     recordError('insights', err, { level: err.status === 429 ? 'warning' : 'error', detail: name });
     // `kind` says what went wrong to code that carries on without the answer.
     if (err.status === 429) throw Object.assign(new Error('The AI is busy right now. Try again in a minute'), { kind: 'busy' });

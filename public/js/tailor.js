@@ -108,13 +108,14 @@ function tailorRecordHtml(t) {
     return `<section class="panel">${head()}
       <ol class="tailor-steps" role="status" aria-label="Making your resume">${TAILOR_STEPS.map(([, label], i) =>
         `<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}><i aria-hidden="true">${i < at ? icon('check') : ''}</i><span class="${i === at ? 'shimmer' : ''}">${label}</span></li>`).join('')}</ol>
-      <p class="hint">This takes a minute or two. You can leave this page and come back.</p></section>`;
+      <p class="hint">This usually takes a minute or two. You can leave this page and come back.</p>
+      <div class="job-actions"><button class="btn btn-sm btn-quiet" type="button" data-tailor-cancel>Stop</button></div></section>`;
   }
   if (t.state === 'failed') {
     return `<section class="panel">${head()}
       <p class="resume-error">${icon('alert')}${esc(t.error)}</p>
       <div class="job-actions"><button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>
-        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">It didn't use one of today's runs.</span></div></section>`;
+        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">${t.usedRun ? "It used one of today's runs, since the AI had already started." : "It didn't use one of today's runs."}</span></div></section>`;
   }
   const applied = state.applications.some(a => a.id === t.applicationId);
   return `
@@ -384,7 +385,7 @@ $('#view-resume').addEventListener('submit', async e => {
       btn.disabled = true;
       btn.classList.add('busy');
       try {
-        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId });
+        const { id, ai } = await api('POST', '/api/tailored', { ...body, pages: Number(body.pages), url: tailorDraft.url, applicationId: tailorDraft.applicationId, replaces: tailorDraft.replaces });
         state.ai = ai;
         tailorOpen = id;
         tailorDraft = {};
@@ -491,9 +492,16 @@ $('#view-resume').addEventListener('click', async e => {
   if (at('[data-tailor-retry]')) {
     const { posting, company, role, url, versionId, applicationId, pagesWanted } = tailorRecord;
     const { id } = tailorRecord;
-    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted) };
+    // `replaces`: the failed one goes when the new one has started, not before.
+    tailorDraft = { posting, company, role, url, versionId, applicationId, pages: String(pagesWanted), replaces: id };
     tailorOpen = null;
-    await api('DELETE', `/api/tailored/${id}`).catch(() => {}); // the new one takes its place
+    resumeJson = '';
+    return loadResume();
+  }
+  const cancel = at('[data-tailor-cancel]');
+  if (cancel) {
+    cancel.disabled = true;
+    try { state.ai = (await api('POST', `/api/tailored/${tailorOpen}/cancel`)).ai; } catch (err) { toast(err.message); }
     resumeJson = '';
     return loadResume();
   }

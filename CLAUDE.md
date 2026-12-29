@@ -72,7 +72,7 @@ defines (functions called later can use anything). D3 is served from `node_modul
   grouping in `src/insights.js` is worked out on the server. Sending OpenAI anything new means raising
   `CONSENT_VERSION` (everyone is asked again) and updating the consent dialog and privacy policy.
 - **Tailored resumes (`src/tailor.js`, `src/tailored.js`, `src/resumefile.js`).** `POST /api/tailored` answers 202 and
-  works in the background (`makeTailored`), broadcasting each step. The resume and My facts become numbered pieces
+  works in the background (`src/tailorjobs.js`), broadcasting each step; it always ends ready or failed, within a time limit. The resume and My facts become numbered pieces
   (`inventoryOf`); the AI returns lines with the pieces they rest on, never titles, employers or dates.
   `checkTailored` sends unsupported lines back to the person's own words, `proofread` is a second AI read that goes
   through the same checks, and `finish` fits the page by cutting the lowest-priority lines, never the 11 pt type. The

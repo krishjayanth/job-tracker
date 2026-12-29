@@ -26,9 +26,10 @@ const empty = () => ({ facts: [], keep: [], list: [], sections: {} });
 export async function tailoredFor(userId) {
   if (!cache.has(userId)) {
     const saved = { ...empty(), ...(await getKv(key(userId))) };
-    // One being made when the server stopped will never finish.
+    // One being made when the server stopped will never finish. `owed`: its run is still to be
+    // given back (see settleInterrupted).
     for (const t of saved.list) {
-      if (t.state === 'working') Object.assign(t, { state: 'failed', error: 'nuj restarted while making this one. Try again' });
+      if (t.state === 'working') Object.assign(t, { state: 'failed', step: null, owed: true, error: 'nuj restarted while making this one. Try again' });
     }
     if (!cache.has(userId)) cache.set(userId, saved);
   }
@@ -122,6 +123,23 @@ export const tailoredMeta = ({ id, company, role, state, step, error, createdAt,
   ...(checks && { toFix: checks.filter(c => c.status === 'fail').length }),
 });
 
+// Why another can't be started, or null. `replaces`: the failed one it's a new try at.
+const BUSY = { error: 'nuj is still making your last one. Wait for it to finish first', status: 409 };
+const FULL = { error: `You can keep up to ${MAX_TAILORED} tailored resumes. Delete one you don't need`, status: 400 };
+const retried = (list, replaces) => list.find(t => t.id === replaces && t.state === 'failed');
+export function cannotStart({ list }, replaces) {
+  if (list.some(t => t.state === 'working')) return BUSY;
+  return list.length - (retried(list, replaces) ? 1 : 0) >= MAX_TAILORED ? FULL : null;
+}
+// Puts a new one on the list. The failed one it takes the place of goes in the same save, so
+// until the new one is taken on, nothing is lost.
+export const takeOn = (userId, record, replaces) => updateTailored(userId, data => {
+  const no = cannotStart(data, replaces);
+  if (no) return no;
+  const old = retried(data.list, replaces);
+  data.list = [...data.list.filter(t => t !== old), record];
+  return {};
+});
 // "I applied with this": the application this resume went out with, added if there isn't one.
 // Two things are saved, the application (in the tracker) and the resume's link to it (here),
 // and either save can fail. So the application is looked for both ways round, and is added and
