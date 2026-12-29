@@ -205,9 +205,13 @@ test('every letter a resume uses has a shape in the fonts', async () => {
       assert.ok(font.glyphForCodePoint(c.codePointAt(0)).path.commands.length, `${style} "${c}" is blank`);
     }
   }
-  // Letters the font doesn't have are left out rather than shown as boxes.
+  // Letters no font here has are left out rather than shown as boxes, and never quietly.
   const doc = long(1);
   doc.sections[0].entries[0].bullets[0].text = 'Shipped 🚀 a non‑breaking café site';
+  const found = await readBack(doc, await writePdf(doc, 1));
+  assert.equal(found.readable, false);
+  assert.deepEqual(found.lost, [{ where: 'a line under "Labs"', letters: '🚀' }]);
+  doc.sections[0].entries[0].bullets[0].text = 'Shipped a non‑breaking café site';
   assert.equal((await readBack(doc, await writePdf(doc, 1))).readable, true);
 });
 
@@ -300,5 +304,5 @@ test('tailored resumes go with the account, and nothing is written back after', 
 
 test('the fonts and file libraries nuj needs are its own dependencies', () => {
   const { dependencies } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  for (const name of ['@pdf-lib/fontkit', '@expo-google-fonts/carlito', 'subset-font', 'jszip']) assert.ok(dependencies[name], name);
+  for (const name of ['@pdf-lib/fontkit', '@expo-google-fonts/carlito', '@expo-google-fonts/noto-sans-sc', '@expo-google-fonts/noto-sans-kr', 'subset-font', 'jszip']) assert.ok(dependencies[name], name);
 });

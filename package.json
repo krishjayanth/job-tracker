@@ -22,6 +22,8 @@
   "type": "module",
   "dependencies": {
     "@expo-google-fonts/carlito": "^0.4.1",
+    "@expo-google-fonts/noto-sans-kr": "^0.4.4",
+    "@expo-google-fonts/noto-sans-sc": "^0.4.4",
     "@pdf-lib/fontkit": "^1.1.1",
     "d3": "^7.9.0",
     "d3-sankey": "^0.12.3",

@@ -175,7 +175,8 @@ export async function linkApplication(store, userId, id, { versions = [], write 
 
 // "Sam_Example_Contoso.pdf"
 export function fileName(record, ext) {
-  const part = s => String(s ?? '').normalize('NFKD').replace(/[^\p{L}\p{N} -]+/gu, '').trim().replace(/[\s-]+/g, '_').slice(0, 60);
+  // Accents are taken off, and Korean letters put back together afterwards.
+  const part = s => String(s ?? '').normalize('NFKD').replace(/[^\p{L}\p{N} -]+/gu, '').normalize('NFC').trim().replace(/[\s-]+/g, '_').slice(0, 60);
   return `${[part(record.doc?.name) || 'Resume', part(record.company)].filter(Boolean).join('_')}.${ext}`;
 }
 

@@ -707,6 +707,7 @@ export function checklist(record, found) {
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const check = (id, label, pass, note = '') => ({ id, label, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail', note });
   const full = found.reach >= 0.85;
+  const lost = found.lost ?? [];
   return [
     check('pages', want === 1 ? 'Fits on one page, and fills it' : `Fits on ${want} pages`, found.pages <= want && (want > 1 || full),
       found.pages > want && allPromised && record.always.length + record.keep.length ? `It runs to ${many(found.pages, 'page')}, and everything on it is something you always use or keep. Take out a line, turn off Always for one in My facts, or tailor again with two pages.`
@@ -724,7 +725,8 @@ export function checklist(record, found) {
     ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back if it's under Left out, or tailor again. To leave it off, turn off Always use in My facts.` : '')] : []),
     check('tidy', 'Nothing overlaps or runs off the page', found.tidy),
     check('readable', 'Hiring software can read every line', found.readable),
-    check('word', 'The Word file says the same as the PDF', found.sameWords),
+    check('letters', 'Every letter is in the PDF', !lost.length, lost.length ? `The PDF can't show ${lost.slice(0, 3).map(x => `"${x.letters.slice(0, 12)}" in ${x.where}`).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more places` : ''}. Send the Word file, or write ${lost.length === 1 ? 'it' : 'them'} another way.` : ''),
+    check('word', 'The Word file says the same as the PDF', found.sameWords, found.sameWords === false && lost.length ? "It has the letters the PDF can't show." : ''),
     ...(record.conflicts.length ? [check('dates', 'Dates agree', false, `Your resume says ${record.conflicts[0].resume} and your facts say ${record.conflicts[0].fact}. Choose one.`)] : []),
   ];
 }
