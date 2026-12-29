@@ -158,7 +158,10 @@ export async function ask({ name, schema, system, user: content, client: given, 
   } catch (err) {
     if (err.kind === 'consent') throw err; // the person's choice, not something that went wrong
     recordError('insights', err, { level: err.status === 429 ? 'warning' : 'error', detail: name });
-    throw new Error(err.status === 429 ? 'The AI is busy right now. Try again in a minute' : "The AI couldn't answer just now. Try again in a moment");
+    // `kind` says what went wrong to code that carries on without the answer.
+    if (err.status === 429) throw Object.assign(new Error('The AI is busy right now. Try again in a minute'), { kind: 'busy' });
+    if (err.name === 'APIConnectionTimeoutError' || /timed? ?out/i.test(err.message)) throw Object.assign(new Error('The AI took too long to answer. Try again in a few minutes'), { kind: 'timeout' });
+    throw new Error("The AI couldn't answer just now. Try again in a moment");
   }
   const choice = res.choices?.[0];
   if (choice?.finish_reason !== 'stop' || !choice.message?.content) {
