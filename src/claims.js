@@ -103,6 +103,73 @@ export function unsupported(line, evidence, { results = true } = {}) {
   return out;
 }
 
+// ---- the same facts, but saying something else -------------------------------------------------
+// A line can use only the person's own words and numbers and still not say what they said:
+// "Cut API calls by 40%" isn't "Cut costs by 40%", helping isn't doing, and a plan isn't a
+// result. Like the rest, strict: what's unclear goes back to their own words.
+const NOT = /\b(?:not|never|cannot|unable to|failed to|\w+n['’]t)\b/i;
+const NONE = /\b(?:without|no|none|zero|nothing)\b|\w-free\b/i;
+const PEOPLE = '(?:engineers?|people|colleagues?|students?|developers?|designers?|others|classmates?|members?|staff|peers?|analysts?|researchers?|volunteers?)';
+const SERVED = '(?:customers?|patients?|clients?|guests?|residents?|visitors?|shoppers?|students?|families|children|callers|users?)';
+// The person's own part in it: at the start, or after "and". Not what the thing they made does
+// ("a tool that helped students"), nor helping people as the job itself ("Assisted 50 customers").
+const HELPED = new RegExp(`(?:^\\W*|\\band\\s+|[,;]\\s*)(?:help(?:ed|ing)?|assist(?:ed|ing)?|support(?:ed|ing)|contribut(?:ed?|ing)|participat(?:ed|ing)|shadow(?:ed|ing))\\b(?!\\s+(?:[\\w+,-]+\\s+){0,3}${SERVED}\\b)|^\\W*work(?:ed|ing)\\s+(?:alongside|with\\s+(?:[\\w-]+\\s+){0,3}${PEOPLE})\\b`, 'i');
+const SHARED = new RegExp(`\\b(?:help(?:ed|ing)|assist(?:ed|ing)|contribut(?:ed|ing|or|ions?)|shadow(?:ed|ing)|participat(?:ed|ing)|co-\\w+|co(?:authored|founded|wrote|led|developed|created)|collaborat\\w*|partnered|partnering|teammates?|alongside|join(?:ed|ing)|part of|(?:in|on|with) (?:a|an|the|my|our)\\s+(?:[\\w-]+\\s+){0,2}team|team of|with (?:[\\w-]+\\s+){0,3}${PEOPLE})\\b|(?:^\\W*|\\b(?:and|by)\\s+)support(?:ed|ing)\\b`, 'i');
+// Said of something that wasn't, or isn't yet, done. "Proposed and built" was.
+const UNSURE = [/\b(?:planned|proposed|intended to|planning to)\b(?! and \w+)/i, /(?<!^\W*)\b(?:estimated|projected|expected|potential(?:ly)?|forecast(?:ed)?)\b|^\W*(?:estimated|projected|expected|forecast(?:ed)?)\b(?=.*%)/i,
+  /\b(?:prototyp\w*|mock-?ups?|proof of concept)\b/i, /\bup to\b/i, /\b(?:aim(?:ed|ing)|attempt(?:ed|ing)|tried|trying|hop(?:ed|ing)|work(?:ed|ing) toward) /i];
+const UNFINISHED = /\b(?:currently|in progress|ongoing)\b/i, FINISHED = /^\W*(?!\w+ing\b)(?:\w+ed|built|led|wrote|made|ran|cut|shipped|won|grew|drove)\b/i;
+const UP = /\b(?:increas\w+|rais(?:ed|ing)|gr[eo]w\w*|boost\w*|improv\w+)\b/i, DOWN = /\b(?:cut(?:ting)?|reduc\w+|decreas\w+|lower\w*|shr[aiu]nk\w*|drop\w*)\b/i;
+// What a number counts: the words just before it and after it, up to where how it was done starts.
+const HOW = /^(?:by|with|using|via|through|from|after|while|when|and|which|that|for|across|in|on|at)$/;
+const FILLER = new Set('a an the of to by its their our my this these more less than over about around nearly almost only just per each every up down total new was were is are it be been as'.split(' '));
+const stem = w => ALIKE.get(w) ?? w.replace(/(?:ing|ed|es|er|e)$/, '');
+// Different words for the same thing being counted.
+const ALIKE = new Map([['record', 'row', 'entry'], ['student', 'class', 'learner', 'pupil'], ['user', 'people', 'person', 'customer', 'visitor', 'member'], ['day', 'daily'], ['week', 'weekly'], ['month', 'monthly'], ['year', 'yearly', 'annually', 'annual'],
+  ['bug', 'defect', 'issue', 'error', 'mistake'], ['sale', 'revenue'], ['hire', 'employee', 'recruit', 'starter'], ['cost', 'spend', 'spending'], ['time', 'latency'], ['test', 'testing']].flatMap(([first, ...others]) => [[first, first], ...others.map(o => [o, first])]));
+function counted(text) {
+  const out = new Map(); // number -> the words it goes with
+  for (const part of String(text ?? '').split(/[;:()]|,(?!\d)|\.(?!\d)|\n/)) {
+    const words = part.split(/[\s/–—-]+/).filter(Boolean);
+    words.forEach((w, i) => {
+      // Not the digit in a name ("EC2", "OAuth2").
+      const n = /^[^\p{L}]*\d/u.test(w) ? w.match(/\d+(?:[.,]\d+)*/)[0].replace(/,/g, '') : null;
+      if (!n || /^(?:19|20)\d\d$/.test(n)) return;
+      const near = [];
+      const take = x => { const k = stem(norm(x)); if (k.length > 1 && !FILLER.has(norm(x)) && !/\d/.test(x) && !UP.test(x) && !DOWN.test(x)) near.push(k); };
+      // "Saved the team by caching 40%": what's before a "by" only counts when the number follows it.
+      for (let k = i - 1, seen = 0; k >= 0 && seen < 5; k--, seen++) { if (HOW.test(words[k].toLowerCase()) && k !== i - 1) break; take(words[k]); }
+      // "$50K in sales": what it's an amount of can come after an "in" or "of".
+      const next = /^(?:in|of)$/.test(words[i + 1]?.toLowerCase()) ? i + 2 : i + 1;
+      for (let k = next, seen = 0; k < words.length && seen < 3 && !HOW.test(words[k].toLowerCase()); k++, seen++) take(words[k]);
+      out.set(n, [...(out.get(n) ?? []), ...near]);
+    });
+  }
+  return out;
+}
+
+// What `line` changes about `source`, the person's own words it rests on: [{ kind, term }] as
+// unsupported() gives.
+export function changedMeaning(line, source) {
+  const text = String(line ?? ''), from = String(source ?? '');
+  const out = [];
+  for (const re of [NOT, NONE]) {
+    if (re.test(from) !== re.test(text)) out.push({ kind: 'not', term: (from.match(re) ?? text.match(re))[0] });
+  }
+  if (HELPED.test(from) && !SHARED.test(text)) out.push({ kind: 'helped', term: from.match(HELPED)[0] });
+  for (const re of UNSURE) if (re.test(from) && !re.test(text)) out.push({ kind: 'unsure', term: from.match(re)[0] });
+  if (UNFINISHED.test(from) && !UNFINISHED.test(text) && FINISHED.test(text)) out.push({ kind: 'unsure', term: from.match(UNFINISHED)[0] });
+  const was = counted(from);
+  for (const [n, words] of counted(text)) {
+    const own = was.get(n);
+    if (own?.length && words.length && !words.some(w => own.some(o => o === w || (w.length > 3 && o.length > 3 && (o.startsWith(w) || w.startsWith(o)))))) out.push({ kind: 'measure', term: n });
+  }
+  if (/\d/.test(text) && ((UP.test(text) && DOWN.test(from) && !UP.test(from) && !DOWN.test(text)) || (DOWN.test(text) && UP.test(from) && !DOWN.test(from) && !UP.test(text)))) {
+    out.push({ kind: 'direction', term: (text.match(UP) ?? text.match(DOWN))[0] });
+  }
+  return out;
+}
+
 // The same in words for the person (and for the AI, asked to put a line right).
 export function explainUnsupported(list) {
   const of = kind => list.filter(x => x.kind === kind).map(x => `"${x.term}"`).join(', ');
@@ -111,6 +178,11 @@ export function explainUnsupported(list) {
     of('name') && `${of('name')} isn't mentioned in your resume or facts for this`,
     of('lead') && `nothing says you ${list.find(x => x.kind === 'lead').term.toLowerCase()} this on your own`,
     of('result') && `nothing says this changed ${of('result').replaceAll('"', '')}`,
+    of('not') && `one says ${of('not')} and the other doesn't`,
+    of('helped') && `you said ${of('helped')}, and this reads as yours alone`,
+    of('unsure') && `it leaves out ${of('unsure')}`,
+    of('measure') && `the number ${of('measure')} was about something else`,
+    of('direction') && `${of('direction')} is the other way round`,
   ].filter(Boolean).join('; ');
 }
 

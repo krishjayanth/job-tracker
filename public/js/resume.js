@@ -225,10 +225,30 @@ function countResumeText() {
 }
 $('#rv-text').addEventListener('input', countResumeText);
 
+// A file with columns or a table can be read in two orders. Only the person knows which is
+// right, and the wrong one puts bullets under the wrong job, so both are one press apart.
+let otherReading = null; // { order, text } not in the box
+function showReadOrder(order, other) {
+  otherReading = other ? { order: order === 'columns' ? 'rows' : 'columns', text: other } : null;
+  $('#rv-order').hidden = !otherReading;
+  $('#rv-order-note').textContent = order === 'columns'
+    ? 'This file seems to have columns. nuj read them one after the other. Check that each bullet is under the right job.'
+    : 'This file seems to have columns or a table. nuj read it line by line, across. Check that each bullet is under the right job.';
+}
+$('#rv-order-swap').addEventListener('click', () => {
+  const box = $('#rv-text');
+  const { order, text } = otherReading;
+  showReadOrder(order, box.value); // what was in the box, changes included, is one press away again
+  box.value = text;
+  box.scrollTop = 0;
+  countResumeText();
+});
+
 let sheetFile = null; // { file, kind } read into the sheet, kept with the version on save
 let editingLatex = false; // the sheet holds a LaTeX version's source
-async function openVersionDialog({ id = null, text = '', note = '', file = null } = {}) {
+async function openVersionDialog({ id = null, text = '', note = '', file = null, order = null, other = '' } = {}) {
   sheetFile = file;
+  showReadOrder(order, other);
   if (!id && resume && resume.versions.length >= resume.limits.versions) {
     return toast(`You can keep up to ${resume.limits.versions} versions. Delete one to add another`);
   }
@@ -281,15 +301,16 @@ async function takeResumeFile(file) {
   const drop = $('#resume-drop');
   if (inSheet) resumeMsg(`Reading ${file.name}…`); else drop?.classList.add('busy');
   try {
-    const { text, cut, kind } = await readResumeFile(file);
+    const { text, cut, kind, order, other } = await readResumeFile(file);
     const note = cut ? 'Only the first 40,000 characters fit, so the end was left out.' : '';
     if (inSheet) {
       sheetFile = { file, kind };
       $('#rv-text').value = text;
+      showReadOrder(order, other);
       countResumeText();
       resumeMsg(note || `Read ${file.name}. Check the text below.`, note ? '' : 'ok');
     } else {
-      await openVersionDialog({ text, note, file: { file, kind } });
+      await openVersionDialog({ text, note, order, other, file: { file, kind } });
     }
   } catch (err) {
     if (inSheet) resumeMsg(err.message, 'err'); else toast(err.message);

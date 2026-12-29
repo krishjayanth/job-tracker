@@ -2068,6 +2068,9 @@ p.nudge { margin: 0 0 14px; }
   .drawer-foot { flex-wrap: wrap; row-gap: 6px; }
 }
 
+.rv-order { display: flex; gap: 8px; margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.rv-order[hidden] { display: none; }
+.rv-order .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--interview); }
 /* ------------------------------------------------------------------ tailored resumes */
 .resume-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: -4px -4px -20px; padding: 4px; }
 .resume-tabs button { flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: color var(--fast), background var(--fast); }
@@ -2139,6 +2142,8 @@ p.nudge { margin: 0 0 14px; }
 .tl-block .hint { margin: 0; line-height: 1.5; }
 .tl-block .fit-group + .fit-group { margin-top: 14px; }
 .tl-block .fit-chip i { font-style: normal; color: var(--muted); }
+.tl-unsure { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.45; }
+.tl-unsure strong { font-weight: 500; }
 .tl-checks, .tl-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .tl-checks li, .tl-rules li { display: grid; grid-template-columns: 16px 1fr; gap: 10px; font-size: 13.5px; line-height: 1.45; }
 .tl-checks .icon, .tl-rules .icon { width: 15px; height: 15px; margin-top: 2px; color: var(--muted); }
