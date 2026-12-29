@@ -22,19 +22,26 @@ const TAILOR_STEPS = [
   ['fitting', 'Fitting the page and checking the files'],
 ];
 
-// The tabs at the top of the page. Without the AI there's nothing to tailor with.
+// Making a new one takes the AI and a resume to make it from. Looking at, changing and
+// downloading the ones already made takes neither.
+const canTailor = () => Boolean(resume.ai?.available && resume.versions.length);
+
+// The tabs at the top of the page.
 function resumeTabsHtml() {
-  const tabs = [...(resume.ai?.available ? [['tailor', 'Tailor to a job']] : []), ['facts', 'My facts'], ['versions', 'Versions and review']];
+  const tabs = [...(resume.ai?.available || resume.tailor.list.length ? [['tailor', 'Tailor to a job']] : []), ['facts', 'My facts'], ['versions', 'Versions and review']];
   if (!tabs.some(([id]) => id === resumeTab)) resumeTab = tabs.at(-1)[0];
   return `<div class="resume-tabs" role="group" aria-label="Resume sections">${tabs.map(([id, label]) =>
     `<button type="button" data-resume-tab="${id}" aria-pressed="${resumeTab === id}">${label}</button>`).join('')}</div>`;
 }
 
-const resumeTabBody = () => (resumeTab === 'tailor' ? tailorTabHtml() : resumeTab === 'facts' ? factsTabHtml() : versionsHtml() + resumeReviewHtml());
+const resumeTabBody = () => (resumeTab === 'tailor' ? tailorTabHtml() : resumeTab === 'facts' ? factsTabHtml()
+  : resume.versions.length ? versionsHtml() + resumeReviewHtml() : resumeEmptyHtml());
 
 function tailorTabHtml() {
   if (tailorOpen && tailorRecord?.id === tailorOpen) return tailorRecordHtml(tailorRecord);
-  return tailorFormHtml() + tailorListHtml();
+  if (canTailor()) return tailorFormHtml() + tailorListHtml();
+  // With no resume to work from, the ones already made come first.
+  return tailorListHtml() + (resume.versions.length ? `<p class="hint">New ones can't be made right now, because the AI isn't set up on this server. The ones you have still work.</p>` : resumeEmptyHtml());
 }
 
 // ---- the job description ----
@@ -114,8 +121,8 @@ function tailorRecordHtml(t) {
   if (t.state === 'failed') {
     return `<section class="panel">${head()}
       <p class="resume-error">${icon('alert')}${esc(t.error)}</p>
-      <div class="job-actions"><button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>
-        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">${t.usedRun ? "It used one of today's runs, since the AI had already started." : "It didn't use one of today's runs."}</span></div></section>`;
+      <div class="job-actions">${canTailor() ? '<button class="btn btn-primary" type="button" data-tailor-retry>Try again</button>' : ''}
+        <button class="btn btn-quiet" type="button" data-tailor-delete="${esc(t.id)}">Delete</button><span class="hint">${t.usedRun ? "It used one of today's runs, since the AI had already started." : "It didn't use one of today's runs."}${canTailor() ? '' : ' To try again, add your resume first.'}</span></div></section>`;
   }
   const applied = state.applications.some(a => a.id === t.applicationId);
   return `
@@ -129,16 +136,31 @@ function tailorRecordHtml(t) {
       ${t.company ? '' : `<form class="tailor-name" data-tailor-name><label for="tl-name">Which company is this for? It names the files.</label><input id="tl-name" name="company" maxlength="200" autocomplete="off" required data-tailor-field="name"><button class="btn btn-sm" type="submit">Save</button></form>`}
       ${dateChoiceHtml(t)}
       <div class="tailor-grid">
-        <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. Its lines are listed under What changed."></div>
-        <div class="tailor-side">
+        <div class="tailor-side tailor-first">
           ${t.summary ? `<p class="tailor-summary">${esc(t.summary)}</p>` : ''}
           ${eligibilityHtml(t)}
           ${checksHtml(t)}
+        </div>
+        <div class="tailor-preview">
+          <details class="tl-passed tailor-text" data-keep-open="text" ${resumeShowAll.text ? 'open' : ''}><summary>Read it as text${icon('chevron')}</summary>${tailorTextHtml(t.doc)}</details>
+          <div class="tailor-page" data-tailor-pages="${esc(t.id)}" data-at="${esc(t.updatedAt)}" role="img" aria-label="Your tailored resume, as the PDF shows it. The same words are under Read it as text."></div>
+        </div>
+        <div class="tailor-side">
           ${requirementsHtml(t)}
           ${changesHtml(t)}
         </div>
       </div>
     </section>`;
+}
+
+// The page's words in the order they're printed, for a screen reader or a small screen.
+function tailorTextHtml(doc) {
+  const line = parts => esc(parts.filter(Boolean).join(', '));
+  return `<div class="tailor-words"><p><strong>${esc(doc.name)}</strong></p>${doc.contact.length ? `<p>${esc(doc.contact.map(c => c.text).join(' | '))}</p>` : ''}
+    ${doc.sections.filter(s => s.entries.length || s.skills.length).map(s => `<h3>${esc(s.title)}</h3>
+      ${s.skills.map(k => `<p>${k.label ? `<strong>${esc(k.label)}:</strong> ` : ''}${esc(k.items.join(', '))}</p>`).join('')}
+      ${s.entries.map(e => `${e.title ? `<h4>${line([e.title, e.tech, e.right])}</h4>` : ''}${e.subtitle || e.subright ? `<p>${line([e.subtitle, e.subright])}</p>` : ''}
+        ${e.bullets.length ? `<ul>${e.bullets.map(b => `<li>${esc(b.text)}</li>`).join('')}</ul>` : ''}`).join('')}`).join('')}</div>`;
 }
 
 const tailorBlock = (id, title, count, body) => `
@@ -190,6 +212,14 @@ function requirementsHtml(t) {
     + group('This page shows', shown, 'have'));
 }
 
+// What a line rests on, beyond the wording it replaced: every line of the resume and every fact.
+function sourcesHtml(b) {
+  const more = (b.sources ?? []).filter(s => s.text !== b.text && s.text !== b.was);
+  if (!more.length) return '';
+  return `<div class="tl-sources"><span>${b.was && b.was !== b.text ? 'Also based on' : 'Based on'}</span><ul>${more.map(s =>
+    `<li>${esc(s.text)} <span class="v-tag">${s.fact ? 'My facts' : 'Your resume'}</span>${s.who === 'team' ? ' <span class="v-tag">Team</span>' : ''}</li>`).join('')}</ul></div>`;
+}
+
 const LINE_STATE = { rewritten: 'Reworded', new: 'From My facts', heldback: 'Kept your words', edited: 'Edited by you', same: 'Your words' };
 function changeHtml(b) {
   if (tailorEditing?.id === b.id) {
@@ -201,8 +231,9 @@ function changeHtml(b) {
   const name = esc(b.text.slice(0, 60));
   return `<li class="tl-line ${b.state}">
     <span class="tl-state">${LINE_STATE[b.state]}</span>
-    ${changed ? `<p class="fix-from">${esc(b.was)}</p>` : ''}
+    ${changed ? `<p class="fix-from"><span class="sr-only">Before: </span>${esc(b.was)}</p>` : ''}
     <p class="tl-text">${esc(b.text)}</p>
+    ${sourcesHtml(b)}
     ${b.unread ? '<p class="hint">Not read twice: the AI gave no second opinion on this one. Make sure it\'s true.</p>' : ''}
     ${b.state === 'heldback' ? `<p class="hint">The AI wrote “${esc(b.tried)}” but ${esc(b.why)}.</p>` : ''}
     <div class="sg-actions">
