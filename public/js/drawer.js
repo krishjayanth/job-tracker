@@ -229,10 +229,8 @@ const daysSince = iso => daysBetween(iso, new Date().toISOString());
 const longDay = iso => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const lastOf = (a, stage) => a.events.filter(e => e.stage === stage).at(-1);
 function untilText(iso) {
-  const at = new Date(iso), today = new Date();
-  if (at.toDateString() === today.toDateString()) return 'Today';
-  if (new Date(today.getTime() + DAY_MS).toDateString() === at.toDateString()) return 'Tomorrow';
-  return `In ${dayCount(Math.ceil((at.setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / DAY_MS))}`;
+  const days = daysUntil(iso);
+  return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${dayCount(days)}`;
 }
 const heroBtn = (attrs, label, iconName) => `<button class="btn btn-sm" type="button" ${attrs}>${iconName ? icon(iconName) : ''}${label}</button>`;
 

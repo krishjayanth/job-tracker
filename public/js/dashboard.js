@@ -387,20 +387,16 @@ $('#banner').addEventListener('click', e => {
 function dueInfo(deadline) {
   if (!deadline) return null;
   const ms = Date.parse(deadline) - Date.now();
-  const days = Math.ceil(ms / 86_400_000);
   if (ms < 0) {
     const late = Math.floor(-ms / 86_400_000);
     if (late >= 14) return { level: 'missed', text: `Missed · ${shortDate(deadline)}` };
     return { level: 'overdue', text: late ? `Overdue by ${late} ${late === 1 ? 'day' : 'days'}` : 'Overdue' };
   }
-  const end = new Date(deadline);
-  const today = new Date();
-  const sameDay = end.toDateString() === today.toDateString();
-  const tomorrow = new Date(today.getTime() + 86_400_000).toDateString() === end.toDateString();
+  const days = daysUntil(deadline);
   const at = dueTime(deadline) ? `, ${dueTime(deadline)}` : '';
-  if (sameDay) return { level: 'urgent', text: `Due today${at}` };
-  if (tomorrow) return { level: 'urgent', text: `Due tomorrow${at}` };
-  if (days <= 4) return { level: 'soon', text: `Due in ${days} days` };
+  if (days === 0) return { level: 'urgent', text: `Due today${at}` };
+  if (days === 1) return { level: 'urgent', text: `Due tomorrow${at}` };
+  if (ms <= 4 * 86_400_000) return { level: 'soon', text: `Due in ${days} days` };
   return { level: 'later', text: `Due ${shortDate(deadline)}${at}` };
 }
 // The chip's tooltip always gives the exact day and time, even when the chip says "in 3 days".
