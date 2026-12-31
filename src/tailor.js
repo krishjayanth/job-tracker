@@ -14,7 +14,7 @@ import { ask, clip, loose } from './ai.js';
 import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
 import { unsupported, changedMeaning, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
-import { fitDoc, takeOut, straggling, stubsOf, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
+import { fitDoc, takeOut, straggling, stubsOf, isEducation, DATED, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
 
 const TEXT_SECTION = /^(professional |career )?(summary|profile|objective|about( me)?)$/i;
 const MAX_LINE = 400;
@@ -22,7 +22,8 @@ const MAX_LINE = 400;
 // ---- 1. the person's own words, numbered -------------------------------------------------
 
 // What an entry is called, to find it again in another version ("Always keep").
-export const entryKey = e => loose(`${e.title} ${e.subtitle}`);
+export const entryKey = e => loose(e.tools ? e.title : `${e.title} ${e.subtitle}`);
+export const entryLabel = e => [e.title, !e.tools && e.subtitle].filter(Boolean).join(', ');
 const entryName = e => e.title || e.subtitle || '';
 
 // The resume read into sections (by the AI, see structureResume; or nuj's own rules), as the
@@ -48,7 +49,7 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [], coun
       ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items, spans: s.spans }] : []),
       ...(s.entries || []),
     ].map(e => ({
-      id: id('e'), title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '',
+      id: id('e'), ...maysOrder({ title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '' }, s.title, s.kind),
       bullets: e.bullets.map((b, i) => bullet(b, e.spans?.[i])),
     }));
     return { ...base, kind: s.kind === 'list' ? 'list' : 'entries', skills: [], entries };
@@ -87,6 +88,36 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [], coun
   return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, counts: exactly, text, person: personOf(text) };
 }
 
+// An entry the way the Mays format has it, however the resume or the AI's reading of it did
+// (Jake's format, which readings follow, has the role and dates on top): the employer, school or
+// project with its place, over the role, degree or tools with the dates. Nothing is reworded,
+// only which of the four corners each sits in; what's unclear stays where it was.
+//
+// Dates belong with the role and a place with the employer, so where they were says which name is
+// which. Words like "Intern" only decide when there are no dates to go by: plenty of employers
+// have one in their name ("Captain D's", "Volunteer Houston").
+const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|cook|aide|crew|counselor|lifeguard|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|head|vp|c[eto]o)\b/i;
+const DEGREE = /\b(bachelor|master|associate|doctor|diploma|minor|major|b\.?\s?[as]\.?|m\.?\s?[as]\.?|bba|mba|ph\.?d|ged)\b/i;
+const SCHOOL = /\b(university|college|school|institute|academy|polytechnic)\b/i;
+export function maysOrder({ title, right, subtitle, subright, tech }, section, kind = '') {
+  const project = kind === 'projects' || /project/i.test(section);
+  const school = !project && /educat|schooling|^\s*academics?\s*$|academic background/i.test(section);
+  // `tools`: the second line is what it was made with, not a name for it (see entryFor).
+  const tools = Boolean(title && !subtitle && tech) || (project && /,/.test(subtitle));
+  if (title && !subtitle && tech) { subtitle = tech; tech = ''; }
+  const datesOnTop = DATED.test(right) && !DATED.test(subright);
+  if (title && subtitle && !project && !tools) {
+    const [top, under] = [title, subtitle];
+    const swap = datesOnTop
+      ? (school ? !(SCHOOL.test(top) && !DEGREE.test(top) && !SCHOOL.test(under)) : Boolean(subright) || ROLE.test(top) || !ROLE.test(under))
+      : !DATED.test(subright) && (school ? DEGREE.test(top) && !SCHOOL.test(top) && SCHOOL.test(under) : ROLE.test(top) && !ROLE.test(under));
+    if (swap) [title, subtitle] = [under, top];
+  }
+  // With nothing to put beside them on a second line, dates stay on the first.
+  if (datesOnTop && (subtitle || subright)) [right, subright] = [subright, right];
+  return { title, right, subtitle, subright, tech, ...(tools && { tools }) };
+}
+
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
 export function splitSkills(value) {
   const out = [];
@@ -105,7 +136,8 @@ export function splitSkills(value) {
 export function entryFor(about, entries) {
   const want = loose(about);
   if (!want) return null;
-  const names = e => [e.title, e.subtitle, `${e.title} ${e.subtitle}`, `${e.subtitle} ${e.title}`].map(loose).filter(Boolean);
+  // A project's tools aren't its name: "Python Tutoring Club" isn't the app made with Python.
+  const names = e => (e.tools ? [e.title] : [e.title, e.subtitle, `${e.title} ${e.subtitle}`, `${e.subtitle} ${e.title}`]).map(loose).filter(Boolean);
   return entries.find(e => names(e).includes(want))
     ?? (want.length >= 5 ? entries.find(e => names(e).some(x => x.length >= 5 && (` ${x} `.includes(` ${want} `) || ` ${want} `.includes(` ${x} `)))) : null);
 }
@@ -117,7 +149,7 @@ const bulletsOf = inv => new Map(entriesOf(inv).flatMap(({ e }) => e.bullets.map
 
 const WRITE_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['company', 'role', 'requirements', 'eligibility', 'sectionOrder', 'entries', 'skills', 'summary'],
+  required: ['company', 'role', 'requirements', 'eligibility', 'entries', 'skills', 'summary'],
   properties: {
     company: { type: 'string', description: 'The employer, as written in the job description. Empty if it is not named.' },
     role: { type: 'string', description: 'The job title, as written in the job description. Empty if it is not named.' },
@@ -144,7 +176,6 @@ const WRITE_SCHEMA = {
         },
       },
     },
-    sectionOrder: { type: 'array', items: { type: 'string' }, description: 'The section ids in the best order for this job.' },
     entries: {
       type: 'array', description: 'The jobs, schools and projects to show, most relevant first within each section.',
       items: {
@@ -321,13 +352,8 @@ export function checkTailored(out, inv, posting) {
     });
   }
 
-  const order = [...new Set(list(out?.sectionOrder))].filter(x => sections.some(s => s.id === x));
-  sections.sort((a, b) => place(a) - place(b));
-  function place(s) {
-    if (s.kind === 'text') return -1; // a summary opens the resume or it isn't one
-    const at = order.indexOf(s.id);
-    return at < 0 ? inv.sections.findIndex(x => x.id === s.id) : at;
-  }
+  // Sections stay in the order the resume has them. A summary opens it or it isn't one.
+  sections.sort((a, b) => (b.kind === 'text') - (a.kind === 'text'));
   const named = value => { const v = clip(value, 120); return v && hasTerm(posting, v) ? v : ''; };
   return {
     doc: { name: inv.name, contact: inv.contact, sections }, spare,
@@ -676,8 +702,10 @@ const STEADY = ['id', 'title', 'kind'];
 // Bullets end without a full stop, all of them: the person's own words often have one and the
 // rewrites never do, and a page with some of each looks careless. A summary keeps its own.
 const noStop = t => (typeof t === 'string' && !/\b(?:etc|Inc|Ltd|Co|Corp|Jr|Sr|vs)\.$|(?:\b\p{L}{1,2}\.)+\p{L}\.$/u.test(t) ? t.replace(/(?<!\.)\.$/, '') : t);
+// "Awards: Lakeside Scholar" has its label in bold, as the format does.
+const LABEL = /^\p{Lu}[\p{L}&/-]*(?: [\p{L}&/-]+){0,2}:(?= )/u;
 const tidyBullet = ({ context, byAi, ...b }, kind) => (kind === 'text' ? b : {
-  ...b, text: noStop(b.text), ...(b.was !== undefined && { was: noStop(b.was) }), ...(b.tried !== undefined && { tried: noStop(b.tried) }), sources: b.sources.map(s => ({ ...s, text: noStop(s.text) })),
+  ...b, bold: [...new Set([...(b.text.match(LABEL) ?? []), ...b.bold])], text: noStop(b.text), ...(b.was !== undefined && { was: noStop(b.was) }), ...(b.tried !== undefined && { tried: noStop(b.tried) }), sources: b.sources.map(s => ({ ...s, text: noStop(s.text) })),
 });
 // A resume as it's kept: nothing that was only needed while making it.
 function settle(doc) {
@@ -863,7 +891,8 @@ export function checklist(record, found) {
   const joined = everyLine.filter(b => b.text.includes(';'));
   const heldBack = everyLine.filter(b => b.state === 'heldback').length;
   const edited = everyLine.filter(b => b.state === 'edited').length;
-  const tooBold = everyLine.filter(b => b.bold.join('').length > b.text.length * 0.45);
+  // A label ("Awards:") is bold by the format, so it isn't counted.
+  const tooBold = everyLine.filter(b => b.bold.filter(p => p !== b.text.match(LABEL)?.[0]).join('').length > b.text.length * 0.45);
   const gone = record.keep.filter(k => !doc.sections.some(s => s.entries.some(e => e.id === k.id)));
   const unused = record.always.filter(f => !everyLine.some(b => tells(b, f)));
   // Nothing left that nuj may cut by itself.
@@ -944,7 +973,7 @@ export function demoTailored(inv, { posting, company = '', role = '' }) {
   }));
   const own = [...bulletsOf(inv).values()];
   const checked = checkTailored({
-    company, role, entries, sectionOrder: [],
+    company, role, entries,
     requirements: terms.slice(0, 12).map(t => ({ text: t, kind: bonusAt >= 0 && posting.indexOf(t) > bonusAt ? 'nice' : 'must', evidence: own.filter(b => hasTerm(b.text, t)).map(b => b.id) })),
     eligibility: [],
     skills: inv.sections.flatMap(s => s.skills).map(k => ({ label: k.label, items: [...k.items].sort((a, b) => score(b) - score(a)) })),

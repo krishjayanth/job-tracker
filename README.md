@@ -261,7 +261,8 @@ stateDiagram-v2
   rests on. It never writes a title, employer or date: nuj fills those in. Each line is checked against its pieces,
   then a second AI read looks for exaggeration, and its fixes go through the same checks.
   ([`src/tailor.js`](src/tailor.js))
-- **A page that's measured, not guessed.** nuj lays the resume out itself with Carlito, which has exactly
+- **A page that's measured, not guessed.** Tailored resumes come in the format of Texas A&M's Mays Business
+  School, whatever format yours is in. nuj lays the page out itself with Carlito, which has exactly
   Calibri's letter widths, so it knows how full the page is before it's made, cuts the least important line rather
   than shrinking the type, and the Word file breaks at the same words. The finished PDF is then opened again and
   checked. ([`src/resumefile.js`](src/resumefile.js))

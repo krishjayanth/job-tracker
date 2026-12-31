@@ -16,19 +16,23 @@ import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 
 const PAGE = { w: 612, h: 792 }; // US Letter, in points
-const SIDE = 36;                 // half an inch left and right
+const SIDE = 28.8;               // 0.4 inches, as on every side
 const WIDTH = PAGE.w - SIDE * 2;
 export const BODY = 11;
 const NAME_SIZE = 20;
 const LEAD = 13.4;               // Calibri's own single line spacing at 11 points
 const NAME_LEAD = 25;
-const BULLET_AT = 4, BULLET_TEXT = 14.4;
+const BULLET_AT = 3.6, BULLET_TEXT = 12.95;
 const RULE = 3;                  // under a heading, for its line
 
-// How far apart things sit: from roomy to close, both of them ordinary spacing. The roomiest
-// that fits the page is used.
-const ROOMY = { margin: 36, section: 8, entry: 5, bullet: 1.5 };
-const CLOSE = { margin: 28.8, section: 4, entry: 2, bullet: 0 }; // 0.4 inch margins
+// The look is the resume format of Texas A&M's Mays Business School: Calibri, 0.4 inch margins, a
+// centered name, ruled headings in capitals, and for each job its employer and place in bold
+// over its role and dates in italics (see maysOrder in tailor.js).
+//
+// How far apart things sit: from a little roomier than the format to exactly it (CLOSE). The
+// roomiest that fits the page is used. `first`: between a heading and what's under it.
+const ROOMY = { margin: 28.8, section: 7, first: 2, entry: 4, bullet: 1.5 };
+const CLOSE = { margin: 28.8, section: 3, first: 1, entry: 2, bullet: 0 };
 const STEPS = 10;
 const spacingAt = t => Object.fromEntries(Object.keys(ROOMY).map(k => [k, CLOSE[k] + (ROOMY[k] - CLOSE[k]) * t]));
 
@@ -195,6 +199,7 @@ export function boldRuns(text, phrases = []) {
   return runs;
 }
 
+export const DATED = /\b(?:19|20)\d\d\b|['’‘]\d\d\b|\b\d{1,2}\/\d{2}\b|\b(?:present|current|ongoing)\b/i;
 const skillRuns = s => (s.label ? [{ text: `${s.label}: `, bold: true }, { text: s.items.join(', ') }] : [{ text: s.items.join(', ') }]);
 const hasContent = s => (s.kind === 'skills' ? s.skills?.some(k => k.items.length) : s.entries?.length);
 
@@ -213,11 +218,12 @@ function rowsOf(doc, known) {
       continue;
     }
     s.entries.forEach((e, n) => {
-      const gap = n ? 'entry' : 'none';
+      const gap = n ? 'entry' : 'first';
       const before = rows.length;
       if (e.title) {
         const left = [{ text: p(e.title), bold: true }, ...(e.tech ? [{ text: ' | ' }, { text: p(e.tech), italic: true }] : [])];
-        rows.push({ type: 'pair', left, right: [{ text: p(e.right) }], gap });
+        // A place is bold like the employer beside it. (Resumes made before this format have dates there.)
+        rows.push({ type: 'pair', left, right: [{ text: p(e.right), bold: !DATED.test(e.right ?? '') }], gap });
       }
       if (e.subtitle || e.subright) rows.push({ type: 'pair', left: [{ text: p(e.subtitle), italic: true }], right: [{ text: p(e.subright), italic: true }], gap: 'none' });
       e.bullets.forEach(b => rows.push({
@@ -488,7 +494,7 @@ export async function writePdf(doc, spacing) {
       row.lines.forEach((line, i) => drawLine(page, line.words, x, base(row.top + i * LEAD)));
       if (row.type === 'heading') {
         const y = PAGE.h - row.top - LEAD - 0.5;
-        page.drawLine({ start: { x: SIDE, y }, end: { x: PAGE.w - SIDE, y }, thickness: 0.6, color: black });
+        page.drawLine({ start: { x: SIDE, y }, end: { x: PAGE.w - SIDE, y }, thickness: 0.5, color: black });
       }
     }
   }
@@ -538,7 +544,7 @@ export async function writeDocx(doc, spacing) {
         row.left.filter(r => r.text).map(r => run(r)).join('') + (right.length ? `<w:r><w:tab/></w:r>${right.map(r => run(r)).join('')}` : ''));
     }
     const runs = row.runs.map(r => run(r)).join('');
-    if (row.type === 'heading') return para('Heading1', gap, { border: '<w:pBdr><w:bottom w:val="single" w:sz="5" w:space="0" w:color="000000"/></w:pBdr>', after: twips(RULE) - 10 }, runs);
+    if (row.type === 'heading') return para('Heading1', gap, { border: '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="000000"/></w:pBdr>', after: twips(RULE) - 30 }, runs);
     if (row.type === 'bullet') return para('ListBullet', gap, { num: '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>', ind: bulletIndent }, runs);
     return para('Normal', gap, {}, runs);
   }).join('');
