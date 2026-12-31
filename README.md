@@ -54,8 +54,8 @@ insights without a Google account or an OpenAI key. Nothing is saved.
   letter grade, five rubric scores, every bullet that misses the XYZ formula ("Accomplished X as measured by Y, by
   doing Z") with a rewrite, skills you list but never show, and the biggest weakness. Check fit in an application's
   panel gives a match score, the top missing keywords and three red flags.
-- **Rebuilds it in LaTeX.** One click remakes an uploaded resume in Jake's Resume LaTeX format (or start from the
-  template): the AI sorts your own words into its sections, an online LaTeX compiler builds the PDF, and from then
+- **Rebuilds it in LaTeX.** One click remakes an uploaded resume in the Texas A&M Mays Business School format (or start
+  from its example): the AI sorts your own words into its sections, an online LaTeX compiler builds the PDF, and from then
   on "Use this" and Edit LaTeX change the source and rebuild it, so the PDF is always real LaTeX.
 - **Edits your PDF as you go.** "Use this" puts a rewrite into your resume and draws it over your real PDF, and
   "Download edited PDF" writes your accepted rewrites into a copy of your own file. Compare any two versions line
@@ -328,7 +328,7 @@ There are 269 tests, written with the built-in `node:test` runner and no test de
 - tailored resumes, with a stand-in AI: what's sent, lines held back, the second read, fitting the page, the files read
   back (and that every letter really shows), changes by hand with Undo, and going with the account
 - editing a PDF: the old wording gone from the page and the file, reading order kept, too-long rewrites refused
-- LaTeX resumes: writing and reading back Jake's format, escaping, changing one bullet, LaTeX's own errors, and the
+- LaTeX resumes: writing and reading back the Mays format, escaping, changing one bullet, LaTeX's own errors, and the
   routes against a stand-in compiler (nothing is sent before consent)
 - the dashboard fingerprint that tells an open tab a newer version is live
 
@@ -380,7 +380,8 @@ also shows how often people fix sorting across all accounts.
 | [`src/resumefile.js`](src/resumefile.js) | Laying a tailored resume out on the page, its PDF and Word files, and reading them back |
 | [`src/tailored.js`](src/tailored.js) | Keeping tailored resumes and My facts, and changes by hand |
 | [`src/pdfedit.js`](src/pdfedit.js) | Writing accepted rewrites into a copy of a resume PDF |
-| [`src/latex.js`](src/latex.js) | Jake's Resume template: writing a resume as LaTeX, reading its text back, changing a bullet |
+| [`src/mays.js`](src/mays.js) | The Mays Business School format's rules: what goes in each corner of an entry |
+| [`src/latex.js`](src/latex.js) | The Mays format in LaTeX: writing a resume as LaTeX, reading its text back, changing a bullet |
 | [`src/compile.js`](src/compile.js) | Compiling LaTeX into a PDF on an online LaTeX compiler |
 | [`src/lines.js`](src/lines.js) | Telling when a bullet wrapped onto another line |
 | [`src/textpdf.js`](src/textpdf.js) | Plain PDFs of the demo's resumes |

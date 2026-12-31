@@ -332,7 +332,7 @@ test('a rewrite of a bullet that wrapped onto a second line replaces both lines'
   await call('DELETE', `/api/resume/${v.id}`);
 });
 
-test("a resume is rebuilt in Jake's LaTeX format as a new version, edited as LaTeX, and its fixes recompile it", async () => {
+test("a resume is rebuilt in the Mays format as a new version, edited as LaTeX, and its fixes recompile it", async () => {
   const { body: page } = await call('GET', '/api/resume');
   const sourceId = page.preview.versionId;
   for (const v of page.versions.filter(x => x.id !== sourceId)) await call('DELETE', `/api/resume/${v.id}`); // room for it
@@ -347,6 +347,7 @@ test("a resume is rebuilt in Jake's LaTeX format as a new version, edited as LaT
   assert.equal(built.status, 200, JSON.stringify(built.body));
   assert.equal(built.body.by, 'rules'); // the demo has no AI key
   assert.equal(built.body.version.latex, true);
+  assert.match(built.body.version.name, /^(?!.*format.*format).* \(Mays format\)$/);
   assert.ok(built.body.version.pdf.compiled);
   const id = built.body.version.id;
   const full = (await call('GET', `/api/resume/${id}`)).body;
@@ -359,6 +360,11 @@ test("a resume is rebuilt in Jake's LaTeX format as a new version, edited as LaT
   assert.match(bad.body.error, /line 9/);
   assert.equal((await call('GET', `/api/resume/${id}`)).body.latex, full.latex);
   assert.equal((await call('PATCH', `/api/resume/${id}`, { text: 'plain text' })).status, 400);
+
+  // One saved in another format says so, for the page to offer a rebuild; back in this one, not.
+  const other = await call('PATCH', `/api/resume/${id}`, { latex: full.latex.replace('Mays Business School', 'other') });
+  assert.equal(other.body.otherFormat, true, JSON.stringify(other.body));
+  assert.equal((await call('PATCH', `/api/resume/${id}`, { latex: full.latex })).body.otherFormat, undefined);
 
   // "Use this" changes the \resumeItem, recompiles, and hands back the LaTeX for Undo.
   const item = full.latex.slice(full.latex.indexOf('\\begin{document}')).match(/\\resumeItem\{([^}]*)\}/)[1];
@@ -375,12 +381,13 @@ test("a resume is rebuilt in Jake's LaTeX format as a new version, edited as LaT
   await call('DELETE', `/api/resume/${id}`);
 });
 
-test("someone with no resume can start from Jake's own template", async () => {
+test("someone with no resume can start from the format's example", async () => {
   await call('POST', '/api/resume/latex-consent', { allow: true });
   const { status, body } = await call('POST', '/api/resume/latex-starter');
   assert.equal(status, 200, JSON.stringify(body));
-  assert.equal(body.version.name, "Jake's Resume");
-  assert.match((await call('GET', `/api/resume/${body.version.id}`)).body.text, /^Jake Ryan/);
+  assert.equal(body.version.name, 'Mays format example');
+  assert.equal(body.version.otherFormat, undefined);
+  assert.match((await call('GET', `/api/resume/${body.version.id}`)).body.text, /^Alex Example/);
   await call('DELETE', `/api/resume/${body.version.id}`);
 });
 

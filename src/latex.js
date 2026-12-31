@@ -1,102 +1,80 @@
-// Resumes as LaTeX, in Jake's Resume format (Jake Gutierrez, MIT licence:
-// https://github.com/jakegut/resume). A version can keep its LaTeX: nuj writes it from a
-// resume read into sections (see structureResume in ai.js, or resumeFromLines below), the
+// Resumes as LaTeX, in the format of Texas A&M's Mays Business School (see mays.js). A version
+// can keep its LaTeX: nuj writes it from a resume read into sections (see structureResume in ai.js, or resumeFromLines below), the
 // person can edit it, and an accepted rewrite changes the matching \resumeItem. The text the
 // AI reads and the preview shows is worked out from the LaTeX (latexToText), so the two
 // never drift apart. Compiling to a PDF happens elsewhere (compile.js).
 
+import { maysOrder, DATED, LABEL } from './mays.js';
+
 export const MAX_LATEX = 60_000;
 
-// Jake's preamble and commands, as in his template.
+// The format's page and commands. A LaTeX resume that doesn't have the first line's words was
+// made in another format (see isMays).
 const PREAMBLE = String.raw`%-------------------------
-% Resume in LaTeX, in Jake's Resume format
-% Template: Jake Gutierrez, https://github.com/jakegut/resume (MIT licence)
+% Resume in LaTeX, in the Mays Business School format
 % Made with nuj
 %-------------------------
 
 \documentclass[letterpaper,11pt]{article}
 
-\usepackage{latexsym}
-\usepackage[empty]{fullpage}
+\usepackage[letterpaper,margin=0.4in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
 \usepackage{titlesec}
-\usepackage{marvosym}
-\usepackage[usenames,dvipsnames]{color}
-\usepackage{verbatim}
 \usepackage{enumitem}
 \usepackage[hidelinks]{hyperref}
-\usepackage{fancyhdr}
-\usepackage[english]{babel}
-\usepackage{tabularx}
-\input{glyphtounicode}
 
-\pagestyle{fancy}
-\fancyhf{}
-\fancyfoot{}
-\renewcommand{\headrulewidth}{0pt}
-\renewcommand{\footrulewidth}{0pt}
-
-% Adjust margins
-\addtolength{\oddsidemargin}{-0.5in}
-\addtolength{\evensidemargin}{-0.5in}
-\addtolength{\textwidth}{1in}
-\addtolength{\topmargin}{-.5in}
-\addtolength{\textheight}{1.0in}
-
-\urlstyle{same}
-
-\raggedbottom
-\raggedright
-\setlength{\tabcolsep}{0in}
-
-% Sections formatting
-\titleformat{\section}{
-  \vspace{-4pt}\scshape\raggedright\large
-}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+% Carlito has the same letter widths as Calibri, the format's font
+\IfFileExists{carlito.sty}{\usepackage[sfdefault,lf]{carlito}}{\usepackage[scaled=0.92]{helvet}\renewcommand{\familydefault}{\sfdefault}}
 
 % Ensure that the PDF is machine readable (ATS parsable)
+\input{glyphtounicode}
 \pdfgentounicode=1
+
+\pagestyle{empty}
+\urlstyle{same}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\topskip}{17.5bp}
+\raggedbottom
+\raggedright
+\AtBeginDocument{\fontsize{11bp}{13.4bp}\selectfont}
+
+% Section headings: bold capitals over a line
+\setcounter{secnumdepth}{0}
+\titleformat{\section}{\bfseries}{}{0pt}{\MakeUppercase}[{\vspace{-0.75\baselineskip}\rule{\textwidth}{0.5pt}}]
+\titlespacing*{\section}{0pt}{3bp}{-1bp}
 
 %-------------------------
 % Custom commands
-\newcommand{\resumeItem}[1]{
-  \item\small{
-    {#1 \vspace{-2pt}}
-  }
-}
+\newcommand{\resumeName}[1]{{\centering\fontsize{20bp}{25bp}\selectfont\textbf{#1}\par}}
+\newcommand{\resumeContact}[1]{\vspace{1.8bp}{\centering #1\par}}
 
+% Something on the left, something on the right
+\newcommand{\resumeRow}[2]{{\rightskip=0pt\parfillskip=0pt\noindent #1\hfill\mbox{#2}\par}}
+
+% {employer, school or project}{place}{role, degree or tools}{dates}
 \newcommand{\resumeSubheading}[4]{
-  \vspace{-2pt}\item
-    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
-      \textbf{#1} & #2 \\
-      \textit{\small#3} & \textit{\small #4} \\
-    \end{tabular*}\vspace{-7pt}
+  \vspace{2bp}
+  \resumeRow{\textbf{#1}}{\textbf{#2}}
+  \resumeRow{\textit{#3}}{\textit{#4}}
 }
-
-\newcommand{\resumeSubSubheading}[2]{
-    \item
-    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
-      \textit{\small#1} & \textit{\small #2} \\
-    \end{tabular*}\vspace{-7pt}
-}
-
+% {name}{dates}, for one with no second line
 \newcommand{\resumeProjectHeading}[2]{
-    \item
-    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
-      \small#1 & #2 \\
-    \end{tabular*}\vspace{-7pt}
+  \vspace{2bp}
+  \resumeRow{\textbf{#1}}{\textit{#2}}
 }
 
-\newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4pt}}
+\newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=12.95bp, labelwidth=5.35bp, labelsep=4bp, align=left, nosep, label=\textbullet]}
+\newcommand{\resumeItemListEnd}{\end{itemize}}
+\newcommand{\resumeItem}[1]{\item #1}
 
-\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
-
-\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
-\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
-\newcommand{\resumeItemListStart}{\begin{itemize}}
-\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+% {label}{skills}
+\newcommand{\resumeSkill}[2]{\textbf{#1:} #2\par}
 
 %-------------------------------------------
 `;
+export const isMays = tex => /^%.*Mays Business School format/m.test(tex);
 
 // ---- writing LaTeX ----------------------------------------------------------------------
 // Characters LaTeX treats as commands, and typography pdflatex is happier spelling out.
@@ -111,85 +89,64 @@ export const escapeLatex = s => String(s ?? '')
 const url = s => String(s).replace(/[\\{}%#]/g, '');
 
 // `resume`: { name, contact: [{ text, url? }], sections: [{ title, kind, entries, skills, items }] }
-//   kind 'entries': entries [{ title, date, subtitle, location, bullets }] (jobs, schools)
-//   kind 'projects': entries [{ title, tech, date, bullets }]
+//   kind 'entries' or 'projects': entries [{ title, date, subtitle, location, tech, bullets }],
+//     whichever way round they were read (see maysOrder)
 //   kind 'skills': skills [{ label, value }]
 //   kind 'list': items [string]
 export function resumeToLatex(resume) {
-  const out = [PREAMBLE, '\\begin{document}', '', '\\begin{center}'];
-  out.push(`    \\textbf{\\Huge \\scshape ${escapeLatex(resume.name || 'Your Name')}} \\\\ \\vspace{1pt}`);
-  const contact = (resume.contact || []).filter(c => c?.text).map(c => (c.url
-    ? `\\href{${url(c.url)}}{\\underline{${escapeLatex(c.text)}}}`
-    : escapeLatex(c.text)));
-  if (contact.length) out.push(`    \\small ${contact.join(' $|$ ')}`);
-  out.push('\\end{center}', '');
-  const items = bullets => (bullets?.length
-    ? ['      \\resumeItemListStart', ...bullets.map(b => `        \\resumeItem{${escapeLatex(b)}}`), '      \\resumeItemListEnd']
-    : []);
+  const out = [PREAMBLE, '\\begin{document}', '', `\\resumeName{${escapeLatex(resume.name || 'Your Name')}}`];
+  const contact = (resume.contact || []).filter(c => c?.text).map(c => (c.url ? `\\href{${url(c.url)}}{${escapeLatex(c.text)}}` : escapeLatex(c.text)));
+  if (contact.length) out.push(`\\resumeContact{${contact.join(' \\textbar{} ')}}`);
+  out.push('');
+  const item = b => {
+    const label = String(b).match(LABEL)?.[0];
+    return `  \\resumeItem{${label ? `\\textbf{${escapeLatex(label)}}${escapeLatex(String(b).slice(label.length))}` : escapeLatex(b)}}`;
+  };
+  const bulletList = list => (list?.length ? ['\\resumeItemListStart', ...list.map(item), '\\resumeItemListEnd'] : []);
   for (const s of resume.sections || []) {
     out.push(`\\section{${escapeLatex(s.title)}}`);
     if (s.kind === 'skills') {
-      out.push(' \\begin{itemize}[leftmargin=0.15in, label={}]', '    \\small{\\item{');
-      (s.skills || []).forEach((k, i, all) => out.push(`     ${k.label ? `\\textbf{${escapeLatex(k.label)}}{: ${escapeLatex(k.value)}}` : escapeLatex(k.value)}${i < all.length - 1 ? ' \\\\' : ''}`));
-      out.push('    }}', ' \\end{itemize}', '');
+      out.push(...(s.skills || []).map(k => (k.label ? `\\resumeSkill{${escapeLatex(k.label)}}{${escapeLatex(k.value)}}` : `${escapeLatex(k.value)}\\par`)), '');
       continue;
     }
-    // Bullets with no heading over them get a list of their own: inside Jake's heading list
-    // every line has to start with a heading's \item.
-    const bulletList = list => (list.length ? ['  \\resumeItemListStart', ...list.map(b => `    \\resumeItem{${escapeLatex(b)}}`), '  \\resumeItemListEnd'] : []);
-    if (s.kind === 'list') {
-      out.push(...bulletList(s.items || []), '');
-      continue;
+    out.push(...bulletList(s.items));
+    for (const e of s.entries || []) {
+      // A line on its own (no dates, no second line, no bullets) can be a whole sentence, which
+      // reads better as a bullet than as a title.
+      if (!e.date && !e.subtitle && !e.location && !e.tech && !e.bullets?.length) { out.push(...bulletList([e.title])); continue; }
+      const m = maysOrder({ title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '' }, s.title, s.kind);
+      const [title, right, under, underRight] = [[m.title, m.tech].filter(Boolean).join(' | '), m.right, m.subtitle, m.subright].map(escapeLatex);
+      if (under || underRight) out.push('\\resumeSubheading', `  {${title}}{${right}}`, `  {${under}}{${underRight}}`);
+      else if (title || right) out.push('\\resumeProjectHeading', `  {${title}}{${right}}`);
+      out.push(...bulletList(e.bullets));
     }
-    // A line on its own (no dates, no second line, no bullets) would sit in a heading row,
-    // which doesn't wrap: it's written as a bullet instead.
-    const lone = e => !e.date && !e.subtitle && !e.location && !e.tech && !e.bullets?.length;
-    out.push(...bulletList((s.entries || []).filter(lone).map(e => e.title)));
-    const headed = (s.entries || []).filter(x => !lone(x));
-    if (!headed.length) { out.push(''); continue; }
-    out.push('  \\resumeSubHeadingListStart');
-    for (const e of headed) {
-      if (s.kind === 'projects' || (!e.subtitle && !e.location)) {
-        // One line: Jake's project heading (a job with no second line looks the same, without
-        // a blank row under it).
-        const head = `\\textbf{${escapeLatex(e.title)}}${e.tech ? ` $|$ \\emph{${escapeLatex(e.tech)}}` : ''}`;
-        out.push('    \\resumeProjectHeading', `      {${head}}{${escapeLatex(e.date)}}`);
-      } else {
-        out.push('    \\resumeSubheading', `      {${escapeLatex(e.title)}}{${escapeLatex(e.date)}}`, `      {${escapeLatex(e.subtitle)}}{${escapeLatex(e.location)}}`);
-      }
-      out.push(...items(e.bullets));
-    }
-    out.push('  \\resumeSubHeadingListEnd', '');
+    out.push('');
   }
   out.push('\\end{document}', '');
   return out.join('\n');
 }
 
-// The template to start from, filled with Jake's own example, for someone with no resume yet.
+// The format filled with a made-up example, for someone with no resume yet to write over.
 export const STARTER = resumeToLatex({
-  name: 'Jake Ryan',
-  contact: [{ text: '123-456-7890' }, { text: 'jake@su.edu', url: 'mailto:jake@su.edu' }, { text: 'linkedin.com/in/jake', url: 'https://linkedin.com/in/jake' }, { text: 'github.com/jake', url: 'https://github.com/jake' }],
+  name: 'Alex Example',
+  contact: [{ text: '(555) 555-0100' }, { text: 'College Station, Texas' }, { text: 'alex@example.com', url: 'mailto:alex@example.com' }, { text: 'linkedin.com/in/alexexample', url: 'https://linkedin.com/in/alexexample' }],
   sections: [
-    { title: 'Education', kind: 'entries', entries: [{ title: 'Southwestern University', date: 'Georgetown, TX', subtitle: 'Bachelor of Arts in Computer Science, Minor in Business', location: 'Aug. 2018 – May 2021' }] },
-    { title: 'Experience', kind: 'entries', entries: [{
-      title: 'Undergraduate Research Assistant', date: 'June 2020 – Present', subtitle: 'Texas A&M University', location: 'College Station, TX',
-      bullets: ['Developed a REST API using FastAPI and PostgreSQL to store data from learning management systems', 'Developed a full-stack web application using Flask, React, PostgreSQL and Docker to analyze GitHub data', 'Explored ways to visualize GitHub collaboration in a classroom setting'],
-    }] },
-    { title: 'Projects', kind: 'projects', entries: [{
-      title: 'Gitlytics', tech: 'Python, Flask, React, PostgreSQL, Docker', date: 'June 2020 – Present',
-      bullets: ['Developed a full-stack web application using with Flask serving a REST API with React as the frontend', 'Implemented GitHub OAuth to get data from user’s repositories', 'Visualized GitHub data to show collaboration'],
-    }] },
+    { title: 'Education', kind: 'entries', entries: [{ title: 'Lakeside University', date: 'Springfield, Illinois', subtitle: 'Bachelor of Science in Computer Science', location: 'May 2028', bullets: ['Awards: Lakeside Scholar', 'Relevant Coursework: Data Structures and Algorithms, Databases, Statistics'] }] },
+    { title: 'Experience', kind: 'entries', entries: [
+      { title: 'Harbor Labs', date: 'Springfield, Illinois', subtitle: 'Software Engineering Intern', location: 'June 2026 – August 2026', bullets: ['Cut page load time by 45% by caching search results in Redis', 'Caught 12 bugs before release by writing 60 automated tests for the booking page'] },
+      { title: 'Data Club', date: 'Springfield, Illinois', subtitle: 'Vice President', location: 'September 2025 – Present', bullets: ['Doubled attendance to 80 students a week by starting hands-on workshops'] },
+    ] },
+    { title: 'Projects', kind: 'projects', entries: [{ title: 'Trail Finder', date: 'Springfield, Illinois', subtitle: 'React, Node.js, PostgreSQL', location: 'March 2026', bullets: ['Helped 300 hikers plan trips by building a map of trail conditions from public data'] }] },
     { title: 'Technical Skills', kind: 'skills', skills: [
-      { label: 'Languages', value: 'Java, Python, C/C++, SQL (Postgres), JavaScript, HTML/CSS, R' },
-      { label: 'Frameworks', value: 'React, Node.js, Flask, JUnit, WordPress, Material-UI, FastAPI' },
-      { label: 'Developer Tools', value: 'Git, Docker, TravisCI, Google Cloud Platform, VS Code, Visual Studio, PyCharm, IntelliJ, Eclipse' },
-      { label: 'Libraries', value: 'pandas, NumPy, Matplotlib' },
+      { label: 'Languages', value: 'Python, JavaScript, SQL, Java' },
+      { label: 'Frameworks', value: 'React, Node.js, Flask' },
+      { label: 'Tools', value: 'Git, Docker, PostgreSQL, Redis' },
     ] },
   ],
 });
 
 // ---- reading LaTeX back -----------------------------------------------------------------
-// A small reader for what nuj writes and what people usually change in Jake's format:
+// A small reader for what nuj writes and what people usually change in it:
 // commands and their {braced} arguments. Anything else is read as plain text.
 
 // The argument starting at `src[i]` (an opening brace), and where it ends.
@@ -219,8 +176,8 @@ function args(src, i, count) {
 
 const UNESCAPE = [
   [/\\textbackslash\{\}/g, '\\'], [/\\textasciitilde\{\}/g, '~'], [/\\textasciicircum\{\}/g, '^'], [/\\ldots\{\}/g, '…'],
-  [/\\textbullet\{\}/g, '•'], [/\\textless\{\}/g, '<'], [/\\textgreater\{\}/g, '>'], [/\$\|\$/g, '|'],
-  [/\\([&%$#_{}])/g, '$1'], [/---/g, '—'], [/--/g, '–'], [/``/g, '“'], [/''/g, '”'], [/~/g, ' '],
+  [/\\textbullet\{\}/g, '•'], [/\\textbar\{\}/g, '|'], [/\\textless\{\}/g, '<'], [/\\textgreater\{\}/g, '>'], [/\$\|\$/g, '|'],
+  [/\\([&%$#_{}])/g, '$1'], [/---/g, '—'], [/--/g, '–'], [/``/g, '“'], [/''/g, '”'], [/`/g, '‘'], [/~/g, ' '],
 ];
 
 // LaTeX inline markup as the words a reader sees: commands dropped, their arguments kept.
@@ -237,7 +194,7 @@ export function inlineText(tex) {
 }
 
 // Commands that shape the page rather than say anything.
-const LAYOUT = /^\\(?:documentclass|usepackage|input|pagestyle|fancyhf|fancyfoot|renewcommand|newcommand|addtolength|urlstyle|raggedbottom|raggedright|setlength|titleformat|pdfgentounicode|begin|end|resumeSubHeadingListStart|resumeSubHeadingListEnd|resumeItemListStart|resumeItemListEnd|vspace|hspace)\b/;
+const LAYOUT = /^\\(?:documentclass|usepackage|input|pagestyle|fancyhf|fancyfoot|renewcommand|newcommand|addtolength|urlstyle|raggedbottom|raggedright|setlength|titleformat|pdfgentounicode|begin|end|IfFileExists|setcounter|titlespacing|AtBeginDocument|fontsize|par|resumeSubHeadingListStart|resumeSubHeadingListEnd|resumeItemListStart|resumeItemListEnd|vspace|hspace)\b/;
 
 // The resume's text, line by line, as nuj's other parts expect it (a name first, headings,
 // "• " bullets), worked out from the LaTeX between \begin{document} and \end{document}.
@@ -269,6 +226,19 @@ export function latexToText(tex) {
       if (name === 'resumeSubSubheading' || name === 'resumeProjectHeading') {
         const a = args(body, at, 2);
         lines.push(a.args.map(inlineText).filter(Boolean).join(' '));
+        i = a.end;
+        continue;
+      }
+      if (name === 'resumeSkill') {
+        const a = args(body, at, 2);
+        const [label, value] = a.args.map(inlineText);
+        lines.push([label && `${label}:`, value].filter(Boolean).join(' '));
+        i = a.end;
+        continue;
+      }
+      if (name === 'resumeName' || name === 'resumeContact') {
+        const a = args(body, at, 1);
+        lines.push(inlineText(a.args[0]));
         i = a.end;
         continue;
       }
@@ -388,11 +358,11 @@ export function resumeFromLines(lines) {
       continue;
     }
     if (entry && DETAIL.test(text)) { entry.bullets.push(text); continue; }
-    // A project is usually one line, but some give its tools and dates a second.
-    const secondLine = section.kind !== 'projects' || (!entry?.tech && (text.match(/,/g) ?? []).length >= 2);
+    // A project is often one line, but some (the Mays format) give its tools and dates a second.
+    const commas = (text.match(/,/g) ?? []).length;
+    const secondLine = section.kind !== 'projects' || (!entry?.tech && (commas >= 2 || ((commas || entry?.date) && !DATED.test(entry?.date ?? '') && /\b(?:19|20)\d\d\s*$|\bpresent\s*$/i.test(text))));
     if (!entry || entry.subtitle || entry.bullets.length || !secondLine) {
-      // A new entry. In Jake's format its first line is the title with, at the right, the
-      // dates (a job) or the place (a school).
+      // A new entry. Its first line is a title with, at the right, its dates or its place.
       const end = text.match(DATE_AT_END) || text.match(PLACE_AT_END) || text.match(DATE_IN_BRACKETS);
       entry = { title: end ? text.slice(0, end.index).trim() : text, date: end ? end[1] : '', subtitle: '', location: '', tech: '', bullets: [] };
       if (section.kind === 'projects') {

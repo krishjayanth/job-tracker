@@ -388,7 +388,7 @@ export async function writeReview(input, { client: given } = {}) {
   return review;
 }
 
-// ---- reading a resume into Jake's Resume sections ---------------------------------------
+// ---- reading a resume into sections ------------------------------------------------------
 // For rebuilding a resume in LaTeX (see latex.js). The AI only sorts the resume's own words
 // into sections and entries; anything it writes that isn't in the resume is dropped, and if
 // it leaves out too much, nuj reads the resume with its own rules instead.
@@ -425,7 +425,7 @@ const STRUCTURE_SCHEMA = {
     },
   },
 };
-const STRUCTURE_SYSTEM = `You lay a resume's text out in the sections of Jake's Resume LaTeX template. The name and contact details are left out; ignore their placeholders.
+const STRUCTURE_SYSTEM = `You sort a resume's text into its sections and entries. The name and contact details are left out; ignore their placeholders.
 
 Copy every word exactly as it is in the resume: do not reword, correct, shorten, add or drop anything, and keep the order. Sections are the resume's own headings. Use kind "entries" for jobs, schools and similar (title, then the dates or place on the right; second line employer or degree, then place or dates), "projects" for projects (name, the tools listed with it, dates), "skills" for skills lines written "Label: things", and "list" for a section that is only bullets. A bullet that wrapped onto a second line is one bullet: join it.`;
 

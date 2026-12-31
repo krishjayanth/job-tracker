@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
+import { DATED } from './mays.js';
 
 const PAGE = { w: 612, h: 792 }; // US Letter, in points
 const SIDE = 28.8;               // 0.4 inches, as on every side
@@ -27,7 +28,7 @@ const RULE = 3;                  // under a heading, for its line
 
 // The look is the resume format of Texas A&M's Mays Business School: Calibri, 0.4 inch margins, a
 // centered name, ruled headings in capitals, and for each job its employer and place in bold
-// over its role and dates in italics (see maysOrder in tailor.js).
+// over its role and dates in italics (see mays.js).
 //
 // How far apart things sit: from a little roomier than the format to exactly it (CLOSE). The
 // roomiest that fits the page is used. `first`: between a heading and what's under it.
@@ -199,7 +200,6 @@ export function boldRuns(text, phrases = []) {
   return runs;
 }
 
-export const DATED = /\b(?:19|20)\d\d\b|['’‘]\d\d\b|\b\d{1,2}\/\d{2}\b|\b(?:present|current|ongoing)\b/i;
 const skillRuns = s => (s.label ? [{ text: `${s.label}: `, bold: true }, { text: s.items.join(', ') }] : [{ text: s.items.join(', ') }]);
 const hasContent = s => (s.kind === 'skills' ? s.skills?.some(k => k.items.length) : s.entries?.length);
 

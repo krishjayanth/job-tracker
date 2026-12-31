@@ -1,7 +1,8 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
-import { inventoryOf, maysOrder, checkTailored, finish, buildFiles } from '../src/tailor.js';
+import { maysOrder } from '../src/mays.js';
+import { inventoryOf, checkTailored, finish, buildFiles } from '../src/tailor.js';
 import { initStorage } from '../src/store.js';
 
 before(() => initStorage({ inMemory: true }));
@@ -12,7 +13,7 @@ const PLACE = 'Springfield, Illinois', WHEN = 'June 2026 – August 2026';
 
 test('employer and place go over role and dates, whichever way round they were read', () => {
   const mays = ['Harbor Labs', PLACE, 'Software Intern', WHEN, ''];
-  assert.deepEqual(corners({ title: 'Software Intern', right: WHEN, subtitle: 'Harbor Labs', subright: PLACE }), mays, "Jake's order");
+  assert.deepEqual(corners({ title: 'Software Intern', right: WHEN, subtitle: 'Harbor Labs', subright: PLACE }), mays, 'the role on top');
   assert.deepEqual(corners({ title: 'Harbor Labs', right: PLACE, subtitle: 'Software Intern', subright: WHEN }), mays, 'already so');
   assert.deepEqual(corners({ title: 'Harbor Labs', right: WHEN, subtitle: 'Software Intern' }), ['Harbor Labs', '', 'Software Intern', WHEN, ''], 'employer beside the dates, no place');
   assert.deepEqual(corners({ title: 'Software Intern', right: WHEN, subtitle: 'Harbor Labs' }), ['Harbor Labs', '', 'Software Intern', WHEN, ''], 'no place given');
@@ -87,7 +88,7 @@ const SECTIONS = [
   { title: 'TECHNICAL SKILLS', kind: 'skills', skills: [{ label: 'Languages', value: 'Java, Python' }], items: [], entries: [] },
 ];
 
-test("a resume read in Jake's order comes out in the Mays format, in both files", async () => {
+test("a resume read with the role on top comes out in the Mays format, in both files", async () => {
   // What was always kept, or written about, under the old order is still found.
   const inv = inventoryOf({ text: TEXT, sections: SECTIONS, keep: ['software intern harbor labs'], counts: { 'software intern harbor labs': 1 }, facts: [{ id: 'fact-one1', about: 'Software Intern, Harbor Labs', text: 'Ran the help desk', who: 'me', always: false }] });
   const labs = inv.sections[1].entries[0];

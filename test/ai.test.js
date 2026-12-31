@@ -206,7 +206,7 @@ test('agreeing to an older list of what is sent asks again', () => {
   assert.equal(ai.aiStatus(friend).consent, true);
 });
 
-test("reading a resume into Jake's sections keeps only the resume's own words, and never sends the name", async () => {
+test("reading a resume into sections keeps only the resume's own words, and never sends the name", async () => {
   const text = 'Sam Example\nsam@example.com\nEXPERIENCE\nLead February 2026 – Present\nMaroonLife College Station, TX\n• Shipped an app to 1,000+\ndownloads by leading 5 engineers\n• Cut API calls 40% with Redis';
   const out = { sections: [{ title: 'Experience', kind: 'entries', skills: [], items: [], entries: [{
     title: 'Lead', date: 'February 2026 – Present', subtitle: 'MaroonLife', location: 'College Station, TX', tech: '',

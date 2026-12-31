@@ -13,8 +13,9 @@
 import { ask, clip, loose } from './ai.js';
 import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
+import { maysOrder, LABEL } from './mays.js';
 import { unsupported, changedMeaning, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
-import { fitDoc, takeOut, straggling, stubsOf, isEducation, DATED, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
+import { fitDoc, takeOut, straggling, stubsOf, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
 
 const TEXT_SECTION = /^(professional |career )?(summary|profile|objective|about( me)?)$/i;
 const MAX_LINE = 400;
@@ -86,36 +87,6 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [], coun
     for (const f of general) f.entry = entry.id;
   }
   return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, counts: exactly, text, person: personOf(text) };
-}
-
-// An entry the way the Mays format has it, however the resume or the AI's reading of it did
-// (Jake's format, which readings follow, has the role and dates on top): the employer, school or
-// project with its place, over the role, degree or tools with the dates. Nothing is reworded,
-// only which of the four corners each sits in; what's unclear stays where it was.
-//
-// Dates belong with the role and a place with the employer, so where they were says which name is
-// which. Words like "Intern" only decide when there are no dates to go by: plenty of employers
-// have one in their name ("Captain D's", "Volunteer Houston").
-const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|cook|aide|crew|counselor|lifeguard|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|head|vp|c[eto]o)\b/i;
-const DEGREE = /\b(bachelor|master|associate|doctor|diploma|minor|major|b\.?\s?[as]\.?|m\.?\s?[as]\.?|bba|mba|ph\.?d|ged)\b/i;
-const SCHOOL = /\b(university|college|school|institute|academy|polytechnic)\b/i;
-export function maysOrder({ title, right, subtitle, subright, tech }, section, kind = '') {
-  const project = kind === 'projects' || /project/i.test(section);
-  const school = !project && /educat|schooling|^\s*academics?\s*$|academic background/i.test(section);
-  // `tools`: the second line is what it was made with, not a name for it (see entryFor).
-  const tools = Boolean(title && !subtitle && tech) || (project && /,/.test(subtitle));
-  if (title && !subtitle && tech) { subtitle = tech; tech = ''; }
-  const datesOnTop = DATED.test(right) && !DATED.test(subright);
-  if (title && subtitle && !project && !tools) {
-    const [top, under] = [title, subtitle];
-    const swap = datesOnTop
-      ? (school ? !(SCHOOL.test(top) && !DEGREE.test(top) && !SCHOOL.test(under)) : Boolean(subright) || ROLE.test(top) || !ROLE.test(under))
-      : !DATED.test(subright) && (school ? DEGREE.test(top) && !SCHOOL.test(top) && SCHOOL.test(under) : ROLE.test(top) && !ROLE.test(under));
-    if (swap) [title, subtitle] = [under, top];
-  }
-  // With nothing to put beside them on a second line, dates stay on the first.
-  if (datesOnTop && (subtitle || subright)) [right, subright] = [subright, right];
-  return { title, right, subtitle, subright, tech, ...(tools && { tools }) };
 }
 
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
@@ -702,8 +673,6 @@ const STEADY = ['id', 'title', 'kind'];
 // Bullets end without a full stop, all of them: the person's own words often have one and the
 // rewrites never do, and a page with some of each looks careless. A summary keeps its own.
 const noStop = t => (typeof t === 'string' && !/\b(?:etc|Inc|Ltd|Co|Corp|Jr|Sr|vs)\.$|(?:\b\p{L}{1,2}\.)+\p{L}\.$/u.test(t) ? t.replace(/(?<!\.)\.$/, '') : t);
-// "Awards: Lakeside Scholar" has its label in bold, as the format does.
-const LABEL = /^\p{Lu}[\p{L}&/-]*(?: [\p{L}&/-]+){0,2}:(?= )/u;
 const tidyBullet = ({ context, byAi, ...b }, kind) => (kind === 'text' ? b : {
   ...b, bold: [...new Set([...(b.text.match(LABEL) ?? []), ...b.bold])], text: noStop(b.text), ...(b.was !== undefined && { was: noStop(b.was) }), ...(b.tried !== undefined && { tried: noStop(b.tried) }), sources: b.sources.map(s => ({ ...s, text: noStop(s.text) })),
 });
