@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import ExcelJS from 'exceljs';
 import { textPdf } from '../src/textpdf.js';
 
 // The routes, against the real server in demo mode (sample data in memory, no sign-in).
@@ -399,4 +400,23 @@ test('merging applications keeps one with all their emails, and one Undo splits 
   const back = (await call('GET', '/api/state')).body.applications;
   assert.equal(back.find(x => x.id === a.id).events.length, a.events.length);
   assert.equal(back.find(x => x.id === b.id).events.length, b.events.length);
+});
+
+test('the Excel export uses the time zone your browser gave', async () => {
+  const app = await firstApp();
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    for (const [timeZone, hours] of [['Etc/GMT+8', -8], ['Etc/GMT-9', 9]]) {
+      assert.equal((await call('PUT', '/api/time-zone', { timeZone })).status, 200);
+      const res = await fetch(`${BASE}/api/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [app.id] }) });
+      assert.equal(res.status, 200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await res.arrayBuffer());
+      const applied = wb.getWorksheet('Applications').getCell('E2').value.getTime();
+      const expected = Date.parse(app.appliedAt) + hours * 3_600_000;
+      assert.ok(Math.abs(applied - expected) < 1000, `${timeZone}: ${new Date(applied).toISOString()}`); // whole seconds
+    }
+  } finally {
+    await call('PUT', '/api/time-zone', { timeZone: here }); // the other tests share this server
+  }
 });

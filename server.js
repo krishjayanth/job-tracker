@@ -592,7 +592,7 @@ app.post('/api/export', async (req, res) => {
   const ids = Array.isArray(req.body.ids) ? req.body.ids : null;
   const byId = new Map(all.map(a => [a.id, a]));
   const apps = ids ? ids.map(id => byId.get(id)).filter(Boolean) : all;
-  const buffer = await buildWorkbook(apps);
+  const buffer = await buildWorkbook(apps, { timeZone: req.account.store.db.timeZone });
   const name = String(req.body.filename || 'job-applications').replace(/[^\w .-]/g, '') || 'job-applications';
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
