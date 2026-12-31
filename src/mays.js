@@ -13,9 +13,10 @@ export const LABEL = /^\p{Lu}[\p{L}&/-]*(?: [\p{L}&/-]+){0,2}:(?= )/u;
 // only which of the four corners each sits in; what's unclear stays where it was.
 //
 // Dates belong with the role and a place with the employer, so where they were says which name is
-// which. Words like "Intern" only decide when there are no dates to go by: plenty of employers
-// have one in their name ("Captain D's", "Volunteer Houston").
-const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|cook|aide|crew|counselor|lifeguard|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|head|vp|c[eto]o)\b/i;
+// which, unless only the other one reads like a role ("Harbor Labs, June 2026" over "Software
+// Intern, Springfield"). A role's word alone decides nothing while the dates say otherwise:
+// plenty of employers have one in their name ("Captain D's", "Volunteer Houston").
+const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|chairman|chairwoman|chairperson|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|cook|aide|crew|counselor|lifeguard|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|head|vp|c[eto]o)\b/i;
 const DEGREE = /\b(bachelor|master|associate|doctor|diploma|minor|major|b\.?\s?[as]\.?|m\.?\s?[as]\.?|bba|mba|ph\.?d|ged)\b/i;
 const SCHOOL = /\b(university|college|school|institute|academy|polytechnic)\b/i;
 export function maysOrder({ title, right, subtitle, subright, tech }, section, kind = '') {
@@ -28,7 +29,7 @@ export function maysOrder({ title, right, subtitle, subright, tech }, section, k
   if (title && subtitle && !project && !tools) {
     const [top, under] = [title, subtitle];
     const swap = datesOnTop
-      ? (school ? !(SCHOOL.test(top) && !DEGREE.test(top) && !SCHOOL.test(under)) : Boolean(subright) || ROLE.test(top) || !ROLE.test(under))
+      ? (school ? !(SCHOOL.test(top) && !DEGREE.test(top) && !SCHOOL.test(under)) : !(ROLE.test(under) && !ROLE.test(top)))
       : !DATED.test(subright) && (school ? DEGREE.test(top) && !SCHOOL.test(top) && SCHOOL.test(under) : ROLE.test(top) && !ROLE.test(under));
     if (swap) [title, subtitle] = [under, top];
   }

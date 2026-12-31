@@ -149,3 +149,31 @@ test('sections that are only bullets, and lines on their own, compile as bullet 
   assert.match(tex, /\\resumeItemListStart\s*\\resumeItem\{\\textbf\{Hackathon lead:\} organised/);
   assert.equal(latexToText(tex), "Sam\n\nAwards\n• Dean's List\n• Hackathon winner\n\nActivities\n• Hackathon lead: organised a 24-hour hackathon for 150 students");
 });
+
+test('odd bullets, bare skills lines and letters the fonts lack all survive the trip', () => {
+  const skills = ['Python, SQL, Java', 'React, Node.js, Flask', 'Git, Docker'];
+  const tex = resumeToLatex({ name: 'Linh Nguyễn', contact: [{ text: 'example.com/~linh', url: 'https://example.com/~linh' }], sections: [
+    { title: 'Activities', kind: 'list', items: ['[2024] Led a team', '[Volunteer led team', 'Moved to Phở Street with Zoë'] },
+    { title: 'Skills', kind: 'skills', skills: skills.map(value => ({ label: '', value })) },
+  ] });
+  // LaTeX would take a bracket straight after \\item for a label of its own.
+  assert.match(tex, /\\newcommand\{\\resumeItem\}\[1\]\{\\item \{#1\}\}/);
+  assert.equal(latexToText(tex), `Linh Nguyen\nexample.com/~linh\n\nActivities\n• [2024] Led a team\n• [Volunteer led team\n• Moved to Pho Street with Zoë\n\nSkills\n${skills.join('\n')}`);
+  // Lines someone separated by hand stay separate too.
+  assert.equal(latexToText('\\begin{document}\\section{Skills}\nJava\\par\nGit\\par\n\\end{document}'), 'Skills\nJava\nGit');
+});
+
+test('a changed bullet keeps its label in bold', () => {
+  const tex = '\\begin{document}\\resumeItem{\\textbf{Awards:} Lakeside Scholar}\\resumeItem{Result: shipped it on time}';
+  assert.ok(replaceItem(tex, 'Awards: Lakeside Scholar', 'Awards: Lakeside Scholar 2026').includes('\\resumeItem{\\textbf{Awards:} Lakeside Scholar 2026}'));
+  assert.ok(replaceItem(tex, 'Result: shipped it on time', 'Result: shipped it early').includes('\\resumeItem{Result: shipped it early}'));
+});
+
+test("the next project is never taken for the last one's tools", () => {
+  const read = lines => resumeFromLines(layoutLines(`Sam Example\nPROJECTS\n${lines.join('\n')}`)).sections[0].entries.map(e => [e.title, e.subtitle, e.location, e.bullets.length]);
+  assert.deepEqual(read(['Trail Finder, 2026', 'Chess Engine, 2025', 'Bot, 2024']).length, 3);
+  assert.deepEqual(read(['Trail Finder', 'Portfolio Site, 2025', '• Built it']).map(e => [e[0].replace(/,.*/, ''), e[3]]), [['Trail Finder', 0], ['Portfolio Site', 1]]);
+  assert.deepEqual(read(['Trail Finder Springfield, IL', 'Chess Engine 2025', '• Built it']).map(e => e[3]), [0, 1]);
+  assert.deepEqual(read(['Trail Finder', 'React March 2026', '• Built it']), [['Trail Finder', 'React', 'March 2026', 1]]);
+  assert.deepEqual(read(['Trail Finder', 'Swift, Go 2026', '• Built it']), [['Trail Finder', 'Swift, Go', '2026', 1]]);
+});

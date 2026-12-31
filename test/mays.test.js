@@ -16,6 +16,7 @@ test('employer and place go over role and dates, whichever way round they were r
   assert.deepEqual(corners({ title: 'Software Intern', right: WHEN, subtitle: 'Harbor Labs', subright: PLACE }), mays, 'the role on top');
   assert.deepEqual(corners({ title: 'Harbor Labs', right: PLACE, subtitle: 'Software Intern', subright: WHEN }), mays, 'already so');
   assert.deepEqual(corners({ title: 'Harbor Labs', right: WHEN, subtitle: 'Software Intern' }), ['Harbor Labs', '', 'Software Intern', WHEN, ''], 'employer beside the dates, no place');
+  assert.deepEqual(corners({ title: 'Harbor Labs', right: WHEN, subtitle: 'Software Intern', subright: PLACE }), mays, 'only the dates on top');
   assert.deepEqual(corners({ title: 'Software Intern', right: WHEN, subtitle: 'Harbor Labs' }), ['Harbor Labs', '', 'Software Intern', WHEN, ''], 'no place given');
   // A role it has no word for is still the one its dates were beside.
   assert.deepEqual(corners({ title: 'Community Outreach', right: WHEN, subtitle: 'Food Bank', subright: PLACE }), ['Food Bank', PLACE, 'Community Outreach', WHEN, '']);

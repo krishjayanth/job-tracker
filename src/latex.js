@@ -67,10 +67,10 @@ const PREAMBLE = String.raw`%-------------------------
 
 \newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=12.95bp, labelwidth=5.35bp, labelsep=4bp, align=left, nosep, label=\textbullet]}
 \newcommand{\resumeItemListEnd}{\end{itemize}}
-\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeItem}[1]{\item {#1}}
 
-% {label}{skills}
-\newcommand{\resumeSkill}[2]{\textbf{#1:} #2\par}
+% {label}{skills}; the label can be empty
+\newcommand{\resumeSkill}[2]{\ifx\relax#1\relax\else\textbf{#1:} \fi #2\par}
 
 %-------------------------------------------
 `;
@@ -83,8 +83,9 @@ const TYPOGRAPHY = { '–': '--', '—': '---', '‘': '`', '’': "'", '“': '
 export const escapeLatex = s => String(s ?? '')
   .replace(/[\\&%$#_{}~^]/g, c => ESCAPES[c])
   .replace(/[–—‘’“”…•|<> ]/g, c => TYPOGRAPHY[c])
-  // Anything pdflatex's fonts don't have (emoji, symbols) goes rather than stopping the build.
-  .replace(/[^\x00-ɏ–-‟…]/gu, '');
+  // A letter pdflatex's fonts don't have goes in without its accent ("Nguyễn" as "Nguyen"), and
+  // anything else they lack (emoji, symbols) is left out rather than stopping the build.
+  .replace(/[^\x00-\u017f–-‟…]/gu, c => c.normalize('NFD').replace(/[^\x20-\x7e]/g, ''));
 
 const url = s => String(s).replace(/[\\{}%#]/g, '');
 
@@ -93,20 +94,23 @@ const url = s => String(s).replace(/[\\{}%#]/g, '');
 //     whichever way round they were read (see maysOrder)
 //   kind 'skills': skills [{ label, value }]
 //   kind 'list': items [string]
+// A bullet's words, with a label ("Awards:") in bold as the format has it.
+const withLabel = b => {
+  const label = String(b).match(LABEL)?.[0];
+  return label ? `\\textbf{${escapeLatex(label)}}${escapeLatex(String(b).slice(label.length))}` : escapeLatex(b);
+};
+
 export function resumeToLatex(resume) {
   const out = [PREAMBLE, '\\begin{document}', '', `\\resumeName{${escapeLatex(resume.name || 'Your Name')}}`];
   const contact = (resume.contact || []).filter(c => c?.text).map(c => (c.url ? `\\href{${url(c.url)}}{${escapeLatex(c.text)}}` : escapeLatex(c.text)));
   if (contact.length) out.push(`\\resumeContact{${contact.join(' \\textbar{} ')}}`);
   out.push('');
-  const item = b => {
-    const label = String(b).match(LABEL)?.[0];
-    return `  \\resumeItem{${label ? `\\textbf{${escapeLatex(label)}}${escapeLatex(String(b).slice(label.length))}` : escapeLatex(b)}}`;
-  };
+  const item = b => `  \\resumeItem{${withLabel(b)}}`;
   const bulletList = list => (list?.length ? ['\\resumeItemListStart', ...list.map(item), '\\resumeItemListEnd'] : []);
   for (const s of resume.sections || []) {
     out.push(`\\section{${escapeLatex(s.title)}}`);
     if (s.kind === 'skills') {
-      out.push(...(s.skills || []).map(k => (k.label ? `\\resumeSkill{${escapeLatex(k.label)}}{${escapeLatex(k.value)}}` : `${escapeLatex(k.value)}\\par`)), '');
+      out.push(...(s.skills || []).map(k => `\\resumeSkill{${escapeLatex(k.label)}}{${escapeLatex(k.value)}}`), '');
       continue;
     }
     out.push(...bulletList(s.items));
@@ -175,9 +179,10 @@ function args(src, i, count) {
 }
 
 const UNESCAPE = [
+  [/~/g, ' '], // before the written-out tilde, which is one
   [/\\textbackslash\{\}/g, '\\'], [/\\textasciitilde\{\}/g, '~'], [/\\textasciicircum\{\}/g, '^'], [/\\ldots\{\}/g, '…'],
   [/\\textbullet\{\}/g, '•'], [/\\textbar\{\}/g, '|'], [/\\textless\{\}/g, '<'], [/\\textgreater\{\}/g, '>'], [/\$\|\$/g, '|'],
-  [/\\([&%$#_{}])/g, '$1'], [/---/g, '—'], [/--/g, '–'], [/``/g, '“'], [/''/g, '”'], [/`/g, '‘'], [/~/g, ' '],
+  [/\\([&%$#_{}])/g, '$1'], [/---/g, '—'], [/--/g, '–'], [/``/g, '“'], [/''/g, '”'], [/`/g, '‘'],
 ];
 
 // LaTeX inline markup as the words a reader sees: commands dropped, their arguments kept.
@@ -252,7 +257,7 @@ export function latexToText(tex) {
         // A plain \item, as in the skills list: up to the next \item or the list's end.
         const next = body.slice(at).search(/\\item\b|\\end\{itemize\}|\\resume/);
         const chunk = body.slice(at, next < 0 ? body.length : at + next);
-        for (const part of chunk.split(/\\\\/)) {
+        for (const part of chunk.split(/\\\\|\\par\b/)) {
           const text = inlineText(part);
           if (text) lines.push(text);
         }
@@ -270,7 +275,7 @@ export function latexToText(tex) {
     // Plain text up to the next command that starts a new piece (the header, mostly).
     const next = body.slice(i + 1).search(/\\(?:section|resume[A-Za-z]*|item|begin|end)\b/);
     const chunk = body.slice(i, next < 0 ? body.length : i + 1 + next);
-    for (const part of chunk.split(/\\\\/)) {
+    for (const part of chunk.split(/\\\\|\\par\b/)) {
       const text = inlineText(part);
       if (text) lines.push(text);
     }
@@ -296,7 +301,8 @@ export function replaceItem(tex, from, to) {
     const a = braced(tex, open);
     const have = loose(inlineText(a.text));
     if (have === want || (have.length >= 12 && (have.includes(want) || want.includes(have)))) {
-      return `${tex.slice(0, open + 1)}${escapeLatex(to)}${tex.slice(a.end - 1)}`;
+      // A label that was bold stays bold.
+      return `${tex.slice(0, open + 1)}${/^\s*\\textbf\{[^{}]*:\}/.test(a.text) ? withLabel(to) : escapeLatex(to)}${tex.slice(a.end - 1)}`;
     }
   }
   return null;
@@ -318,6 +324,15 @@ const CITY_STARTS = 'Ann|Baton|Boca|Cape|Cedar|Chapel|College|Colorado|Coral|Cor
 const PLACE_AT_END = new RegExp(`\\s+((?:Salt Lake City|(?:(?:${CITY_STARTS})\\.?\\s)?[A-Z][a-z]+)\\.?,\\s*(?:[A-Z]{2}|${STATES})|Remote)\\s*$`);
 // "Coursework: ...", "Awards: ...": a detail of the entry above, not one of its own.
 const DETAIL = /^(?:relevant |selected |key )?(?:coursework|courses|awards?|honou?rs|gpa|activities|minor|concentration|thesis|tech(?:nologies)?|tools|stack)\s*:/i;
+
+// "Swift, Go 2026": a project's tools and its date, not the name of another project. Only when
+// every word before the date is a tool people list, since taking the next project for tools
+// would put its bullets under the wrong name.
+const TOOL = /^(?:python|java|javascript|typescript|c|c\+\+|c#|go|golang|rust|ruby|php|swift|kotlin|scala|r|matlab|sql|html5?|css3?|html\/css|bash|react(?: native)?|next\.?js|vue(?:\.js)?|angular|svelte|node(?:\.js)?|express(?:\.js)?|flask|django|fastapi|spring(?: boot)?|rails|laravel|\.net|asp\.net|d3(?:\.js)?|three\.js|jquery|tailwind(?: css)?|bootstrap|postgres(?:ql)?|mysql|sqlite|mongodb|redis|firebase|supabase|graphql|rest apis?|docker|kubernetes|terraform|aws|azure|gcp|google cloud|heroku|vercel|git|github actions|ci\/cd|linux|tensorflow|pytorch|keras|scikit-learn|pandas|numpy|opencv|langchain|langgraph|openai(?: api)?|mcp|hugging face|excel|tableau|power bi|figma|unity|unreal(?: engine)?|blender|arduino|raspberry pi|ros|solidworks|autocad|expo|electron|selenium|playwright)$/i;
+function onlyTools(text) {
+  const date = text.match(DATE_AT_END) ?? text.match(/\s+(?:(?:spring|summer|fall|autumn|winter)\s+)?(?:19|20)\d\d\s*$/i);
+  return Boolean(date) && text.slice(0, date.index).split(/\s*,\s*/).every(t => TOOL.test(t.trim()));
+}
 
 export function resumeFromLines(lines) {
   const resume = { name: '', contact: [], sections: [] };
@@ -360,7 +375,7 @@ export function resumeFromLines(lines) {
     if (entry && DETAIL.test(text)) { entry.bullets.push(text); continue; }
     // A project is often one line, but some (the Mays format) give its tools and dates a second.
     const commas = (text.match(/,/g) ?? []).length;
-    const secondLine = section.kind !== 'projects' || (!entry?.tech && (commas >= 2 || ((commas || entry?.date) && !DATED.test(entry?.date ?? '') && /\b(?:19|20)\d\d\s*$|\bpresent\s*$/i.test(text))));
+    const secondLine = section.kind !== 'projects' || (!entry?.tech && (commas >= 2 || (!DATED.test(entry?.date ?? '') && onlyTools(text))));
     if (!entry || entry.subtitle || entry.bullets.length || !secondLine) {
       // A new entry. Its first line is a title with, at the right, its dates or its place.
       const end = text.match(DATE_AT_END) || text.match(PLACE_AT_END) || text.match(DATE_IN_BRACKETS);
@@ -378,8 +393,10 @@ export function resumeFromLines(lines) {
     }
     // The entry's second line: where, and when or where.
     const place = text.match(PLACE_AT_END) || text.match(DATE_AT_END);
-    entry.subtitle = place ? text.slice(0, place.index).trim() : text;
-    entry.location = place ? place[1] : '';
+    const year = !place && section.kind === 'projects' && text.match(/\s+((?:19|20)\d\d)\s*$/);
+    const right = place || year;
+    entry.subtitle = right ? text.slice(0, right.index).trim() : text;
+    entry.location = right ? right[1] : '';
   }
   for (const s of resume.sections) if (s.kind !== 'skills' && !s.entries.length && s.items.length) s.kind = 'list';
   return resume;
