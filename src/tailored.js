@@ -3,7 +3,8 @@
 // files aren't kept: they're made from the saved resume whenever they're asked for, so a
 // file can never be older than what the page shows.
 //
-// { facts: [{ id, about, text, who, always }], keep: [entry keys], list: [tailored resume],
+// { facts: [{ id, about, text, who, always }], keep: [entry keys], counts: { <one of those keys>:
+//   exactly how many bullets it gets }, list: [tailored resume],
 //   sections: { <hash of a resume's text>: its sections, as the AI read them } }
 import crypto from 'node:crypto';
 import { getKv, setKv, deleteKv, newId, refresh } from './store.js';
@@ -22,7 +23,7 @@ const MAX_EDIT = 400;
 const key = userId => `tailored_${userId}`;
 const cache = new Map();  // user id -> what's kept
 const chains = new Map(); // user id -> the last change, so changes happen one at a time
-const empty = () => ({ facts: [], keep: [], list: [], sections: {} });
+const empty = () => ({ facts: [], keep: [], counts: {}, list: [], sections: {} });
 
 export async function tailoredFor(userId) {
   if (!cache.has(userId)) {
@@ -85,21 +86,28 @@ export function checkFacts(body) {
       about: (f.about ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), text, who: f.who === 'team' ? 'team' : 'me', always: f.always === true,
     });
   }
-  return { facts: out, keep: [...new Set(keep.filter(k => typeof k === 'string' && k).map(k => loose(k).slice(0, 200)))].slice(0, 30) };
+  const kept = [...new Set(keep.filter(k => typeof k === 'string' && k).map(k => loose(k).slice(0, 200)))].slice(0, 30);
+  // A page that doesn't know about counts sends none, and they're left as they are.
+  const counts = body.counts && typeof body.counts === 'object' ? onlyFor(kept, Object.fromEntries(Object.entries(body.counts).map(([k, n]) => [loose(k), n]))) : undefined;
+  return { facts: out, keep: kept, counts };
 }
+
+// How many bullets, for what's still always kept: a whole number from 1 to MAX_COUNT.
+export const MAX_COUNT = 8;
+const onlyFor = (keep, counts) => Object.fromEntries(keep.filter(k => Number.isInteger(counts?.[k]) && counts[k] >= 1 && counts[k] <= MAX_COUNT).map(k => [k, counts[k]]));
 
 // Which facts and always-keep list a page was looking at. A save says which one it changed, so
 // a tab that has been open a while can't put an old list back over newer changes. Worked out
 // from the values in a fixed order: storage may give an object's fields back in another.
-export const factsRev = ({ facts, keep }) => hashOf([facts.map(f => [f.id, f.about, f.text, f.who, f.always]), keep]);
+export const factsRev = ({ facts, keep, counts }) => hashOf([facts.map(f => [f.id, f.about, f.text, f.who, f.always]), keep, keep.map(k => counts?.[k] ?? 0)]);
 
-export async function saveFacts(userId, { facts, keep, rev }) {
+export async function saveFacts(userId, { facts, keep, counts, rev }) {
   return updateTailored(userId, data => {
     if (rev !== factsRev(data)) {
-      return { error: 'My facts changed in another tab. Look them over and try again', current: { facts: data.facts, keep: data.keep, rev: factsRev(data) } };
+      return { error: 'My facts changed in another tab. Look them over and try again', current: { facts: data.facts, keep: data.keep, counts: data.counts, rev: factsRev(data) } };
     }
-    Object.assign(data, { facts, keep });
-    return { facts, keep, rev: factsRev(data) };
+    Object.assign(data, { facts, keep, counts: onlyFor(keep, counts ?? data.counts) });
+    return { facts, keep, counts: data.counts, rev: factsRev(data) };
   });
 }
 

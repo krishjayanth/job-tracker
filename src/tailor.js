@@ -14,7 +14,7 @@ import { ask, clip, loose } from './ai.js';
 import { layoutLines, nameOn, personOf, scrub, scrubAll } from './insights.js';
 import { resumeFromLines } from './latex.js';
 import { unsupported, changedMeaning, explainUnsupported, hasTerm, PLACEHOLDER } from './claims.js';
-import { fitDoc, straggling, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
+import { fitDoc, takeOut, straggling, stubsOf, isEducation, writePdf, writeDocx, readBack, BODY } from './resumefile.js';
 
 const TEXT_SECTION = /^(professional |career )?(summary|profile|objective|about( me)?)$/i;
 const MAX_LINE = 400;
@@ -28,7 +28,7 @@ const entryName = e => e.title || e.subtitle || '';
 // The resume read into sections (by the AI, see structureResume; or nuj's own rules), as the
 // tailoring works with it. Its name and contact details come from the text itself, since
 // the AI is never shown them.
-export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
+export function inventoryOf({ text, sections = null, facts = [], keep = [], counts = {} }) {
   const read = resumeFromLines(layoutLines(text));
   let n = { s: 0, e: 0, b: 0 };
   const id = kind => `${kind}${++n[kind]}`;
@@ -56,6 +56,8 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
 
   const all = out.flatMap(s => s.entries);
   const kept = new Set(keep.map(k => entryFor(k, all)?.id).filter(Boolean));
+  // Exactly how many bullets some of those get (entry id -> how many).
+  const exactly = new Map(keep.filter(k => counts[k] && entryFor(k, all)).map(k => [entryFor(k, all).id, counts[k]]));
   const numbered = facts.map((f, i) => ({ ...f, ref: `f${i + 1}`, entry: entryFor(f.about, all)?.id ?? null }));
   // Facts about something that isn't on the resume at all: a project of its own that can be
   // brought in when it suits the job.
@@ -82,7 +84,7 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [] }) {
     else out.push({ id: id('s'), title: 'Additional', kind: 'list', skills: [], entries: [entry] });
     for (const f of general) f.entry = entry.id;
   }
-  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, text, person: personOf(text) };
+  return { name: read.name || nameOn(text), contact: read.contact, sections: out, facts: numbered, keep: kept, counts: exactly, text, person: personOf(text) };
 }
 
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
@@ -184,7 +186,7 @@ What's true:
 How to tailor:
 - Work out what this employer needs day to day, and substantially rewrite and reorder around that. Don't just swap in the posting's words. Use its words only where they are true of the work.
 - For general software roles bring out production code, APIs, databases, testing, customer impact and ownership. For AI roles: agents, retrieval, evaluation, safety and monitoring. For platform and data roles: deployment, pipelines, integration, performance and monitoring. For product, mobile and other roles: what shipped, who used it, feedback and working with others. Judge other fields the same way, by what that work is measured on.
-- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry made only of facts ("fromFacts") is for when it beats what's there. The one in "Additional" holds facts that aren't about any one job or project: they go there and nowhere else, never under an employer.
+- Offer more than one page holds: 3 to 6 bullets for the most relevant entries, 1 to 3 for others, each with an honest priority. nuj cuts the lowest to fit. Leave out an entry only if it adds nothing. Entries and facts marked "always" must be used. An entry with "exactBullets" gets exactly that many, each its own accomplishment: never join two to fit. An entry made only of facts ("fromFacts") is for when it beats what's there. The one in "Additional" holds facts that aren't about any one job or project: they go there and nowhere else, never under an employer.
 
 How to write a bullet:
 - Accomplished X, as measured by Y, by doing Z: lead with an action and what came of it, give the confirmed figure or scope, then how. Vary the order and the verbs. If there's no figure, an honest outcome or scope is fine: never make one up and never leave a blank.
@@ -206,7 +208,7 @@ export function tailorInput(inv, { posting, company = '', role = '' }) {
         id: s.id, section: s.title,
         entries: s.entries.map(e => ({
           id: e.id, title: clean(e.title), detail: clean([e.subtitle, e.tech].filter(Boolean).join(' | ')) || undefined, dates: [e.right, e.subright].filter(Boolean).join(' | ') || undefined,
-          ...(inv.keep.has(e.id) && { always: true }), ...(e.fromFacts && { fromFacts: true }),
+          ...(inv.keep.has(e.id) && { always: true }), ...(inv.counts.has(e.id) && { exactBullets: inv.counts.get(e.id) }), ...(e.fromFacts && { fromFacts: true }),
           bullets: e.bullets.map(b => ({ id: b.id, text: clean(b.text) })),
         })),
       })), inv.person),
@@ -283,7 +285,7 @@ export function checkTailored(out, inv, posting) {
         const was = sources.find(x => !x.fact)?.text ?? null;
         bullets.push(judge({
           id: `t${++n}`, text, sources: sources.map(({ id, text: t, who, fact }) => ({ id, text: t, ...(who && { who }), ...(fact && { fact: true }) })), was,
-          bold: list(b.bold), priority: Math.min(5, Math.max(1, Math.round(Number(b.priority)) || 3)),
+          bold: list(b.bold), byAi: true, priority: Math.min(5, Math.max(1, Math.round(Number(b.priority)) || 3)),
         }, context));
       }
       // Two lines that went back to the same words say it once.
@@ -491,7 +493,6 @@ function labelTeams(doc) {
 // about.
 const promised = inv => inv.facts.filter(f => f.always && !(justADate(f) && inv.sections.some(isEducation)));
 function putInAlways(checked, inv) {
-  let n = 0;
   for (const f of promised(inv)) {
     if (!f.entry || checked.doc.sections.some(s => s.entries?.some(e => e.bullets.some(b => tells(b, f))))) continue;
     const from = inv.sections.find(s => s.entries.some(e => e.id === f.entry));
@@ -505,8 +506,33 @@ function putInAlways(checked, inv) {
       section.entries.splice(section.entries.filter(e => before.has(e.id)).length, 0, entry);
     }
     const text = labelled(f);
-    entry.bullets.push({ id: `a${++n}`, text, was: null, sources: [{ id: f.ref, text: f.text, who: f.who, fact: true }], bold: boldFor(text), priority: 5, state: 'new', why: '' });
+    entry.bullets.push({ id: `a-${f.ref}`, text, was: null, sources: [{ id: f.ref, text: f.text, who: f.who, fact: true }], bold: boldFor(text), priority: 5, state: 'new', why: '' });
   }
+}
+
+// An entry with a set number of bullets gets that many. Over it, what the AI left out and nuj
+// put back goes first, then the least important; under it, more of the person's own lines come
+// in, while there are any. Returns what's left over, which can still be put back by hand.
+function setCounts(checked, inv, spare, needed) {
+  const over = spare.filter(c => inv.counts.has(c.entry.id));
+  for (const s of checked.doc.sections) {
+    for (const e of [...s.entries]) {
+      const n = inv.counts.get(e.id);
+      if (!n) continue;
+      while (e.bullets.length > n) {
+        const can = e.bullets.filter(b => !needed(b));
+        if (!can.length) break;
+        const last = can.reduce((a, b) => { const x = [a.byAi ? 1 : 0, a.priority], y = [b.byAi ? 1 : 0, b.priority]; return y[0] < x[0] || (y[0] === x[0] && y[1] <= x[1]) ? b : a; });
+        over.push(takeOut(s, e, last, 'ai'));
+      }
+      while (e.bullets.length < n) {
+        const from = over.find(c => c.entry.id === e.id && c.bullets.length);
+        if (!from) break;
+        e.bullets.push(from.bullets.shift());
+      }
+    }
+  }
+  return over.filter(c => c.bullets.length);
 }
 
 // ---- dates that don't agree -----------------------------------------------------------------
@@ -555,20 +581,20 @@ const PROOF_SYSTEM = `You fact-check resume bullets. For each you get the bullet
 
 Say a bullet is not honest if it: claims a result, scale, tool, skill or responsibility the sources don't give; changes what a number measures; says they caused something the sources only put side by side; or presents a team's result (a source marked team) as theirs alone. Different wording of the same fact is honest.
 
-Then put it right, changing as little as you can: only what the sources say, one accomplishment, no semicolon, starting with a strong verb, no blanks or placeholders, 18 to 32 words. If a listed problem says a word is left alone on a line, shorten the bullet by a few words. Leave good bullets exactly as they are.`;
+Then put it right, changing as little as you can: only what the sources say, one accomplishment, no semicolon, starting with a strong verb, no blanks or placeholders, 18 to 32 words. If a listed problem says the last line is only a word or two, shorten the bullet by a few words. Leave good bullets exactly as they are.`;
 
-// The second read, on `checked` in place. Returns how much of it was done:
+// The second read, on `checked` in place (on `only` those lines, when given). Returns how much of it was done:
 //   { state, asked, read, ... }  state 'complete' (every changed line got one clear answer),
 //   'incomplete' (some didn't), 'busy', 'timeout' or 'failed' (none did)
 // A changed line without its answer rests on nuj's own checks alone, and is marked `unread` so
 // the page can point it out.
-export async function proofread(checked, inv, { client } = {}) {
+export async function proofread(checked, inv, { client, only = null } = {}) {
   const loners = new Set(await straggling(checked.doc));
-  const places = checked.doc.sections.filter(s => s.kind !== 'skills').flatMap(s => s.entries.flatMap(e => e.bullets.map((b, i) => ({ e, b, i }))));
+  const places = checked.doc.sections.filter(s => s.kind !== 'skills').flatMap(s => s.entries.flatMap(e => e.bullets.map((b, i) => ({ e, b, i })))).filter(({ b }) => !only || only.has(b.id));
   const asked = places.filter(({ b }) => b.state !== 'same').map(({ e, b }) => ({
     id: b.id, entry: scrub([e.title, e.subtitle, e.tech].filter(Boolean).join(' | '), inv.person),
     text: scrub(b.tried ?? b.text, inv.person), sources: b.sources.map(s => ({ text: scrub(s.text, inv.person), ...(s.who === 'team' && { team: true }) })),
-    problems: [...(b.why ? [scrub(b.why, inv.person)] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last word is left alone on a line'] : [])],
+    problems: [...(b.why ? [scrub(b.why, inv.person)] : []), ...styleProblems(b.tried ?? b.text), ...(loners.has(b.id) ? ['its last line is only a word or two'] : [])],
   }));
   if (!asked.length) return { state: 'complete', asked: 0, read: 0 };
   let out;
@@ -647,13 +673,19 @@ export async function writeTailored(inv, job, { client, onStep = () => {} } = {}
 // ---- 5. onto the page ------------------------------------------------------------------------
 
 const STEADY = ['id', 'title', 'kind'];
+// Bullets end without a full stop, all of them: the person's own words often have one and the
+// rewrites never do, and a page with some of each looks careless. A summary keeps its own.
+const noStop = t => (typeof t === 'string' && !/\b(?:etc|Inc|Ltd|Co|Corp|Jr|Sr|vs)\.$|(?:\b\p{L}{1,2}\.)+\p{L}\.$/u.test(t) ? t.replace(/(?<!\.)\.$/, '') : t);
+const tidyBullet = ({ context, byAi, ...b }, kind) => (kind === 'text' ? b : {
+  ...b, text: noStop(b.text), ...(b.was !== undefined && { was: noStop(b.was) }), ...(b.tried !== undefined && { tried: noStop(b.tried) }), sources: b.sources.map(s => ({ ...s, text: noStop(s.text) })),
+});
 // A resume as it's kept: nothing that was only needed while making it.
 function settle(doc) {
   return {
     name: doc.name, contact: doc.contact,
     sections: doc.sections.map(s => ({
       ...Object.fromEntries(STEADY.map(k => [k, s[k]])), skills: s.skills ?? [],
-      entries: (s.entries ?? []).map(({ fromFacts, ...e }) => ({ ...e, bullets: e.bullets.map(({ context, ...b }) => b) })),
+      entries: (s.entries ?? []).map(({ fromFacts, ...e }) => ({ ...e, bullets: e.bullets.map(b => tidyBullet(b, s.kind)) })),
     })),
   };
 }
@@ -664,18 +696,150 @@ export async function finish(checked, inv, { pages = 1 } = {}) {
   const always = promised(inv);
   // Nothing that's now on the page can come back to fill it a second time.
   const said = new Set(checked.doc.sections.flatMap(s => (s.entries ?? []).flatMap(e => e.bullets.map(b => loose(b.text)))));
+  const needed = b => always.some(f => tells(b, f));
   const spare = checked.spare.map(c => ({ ...c, bullets: c.bullets.filter(b => !said.has(loose(b.text))) })).filter((c, i) => c.bullets.length || !checked.spare[i].bullets.length);
-  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare, needed: b => always.some(f => tells(b, f)) });
+  // Before the page is fitted, and never undone by it: those entries are always kept.
+  const over = setCounts(checked, inv, spare, needed);
+  const fitted = await fitDoc(checked.doc, { pages, keep: inv.keep, spare: spare.filter(c => !inv.counts.has(c.entry.id)), needed });
+  const kindOf = id => checked.doc.sections.find(s => s.id === id)?.kind;
   return {
     doc: settle(fitted.doc),
-    cut: fitted.cut.map(c => ({ ...c, entry: (({ fromFacts, ...e }) => e)(c.entry), bullets: c.bullets.map(({ context, ...b }) => b) })),
+    cut: [...fitted.cut, ...over].map(c => ({ ...c, entry: (({ fromFacts, ...e }) => e)(c.entry), bullets: c.bullets.map(b => tidyBullet(b, kindOf(c.sectionId))) })),
     skillsLeft: [...new Set([...checked.skillsLeft, ...fitted.cutSkills])],
     spacing: fitted.spacing, pages: fitted.pages,
     requirements: checked.requirements, eligibility: checked.eligibility, summary: checked.summary, proofread: checked.proofread,
     keep: [...inv.keep].map(id => ({ id, name: entryName(entriesOf(inv).find(x => x.e.id === id).e) })),
+    counts: [...inv.counts].map(([id, n]) => ({ id, n, name: entryName(entriesOf(inv).find(x => x.e.id === id).e) })),
     always: always.map(({ ref, text, who }) => ({ ref, text, who })),
     conflicts: dateConflicts(fitted.doc, inv.facts),
   };
+}
+
+// ---- 6. one more go at what the checks found ---------------------------------------------------
+// When the finished page fails a check that better wording could fix, the AI gets one try at
+// just those lines. What it writes goes through the same checks and the same second read as
+// everything else, and it's only used if the finished page is better for it and no worse
+// anywhere: otherwise the first one stands, with its checks saying what's wrong.
+
+const MEND_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['bullets', 'added'],
+  properties: {
+    bullets: {
+      type: 'array', description: 'The bullets you changed. Leave out any you did not.',
+      items: { type: 'object', additionalProperties: false, required: ['id', 'text'], properties: { id: { type: 'string' }, text: { type: 'string' } } },
+    },
+    added: {
+      type: 'array', description: 'New bullets, only for the entries listed under "short". Empty if there are none.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['entry', 'sources', 'text'],
+        properties: { entry: { type: 'string' }, sources: { type: 'array', items: { type: 'string' }, description: "The ids it rests on, from that entry's own pieces." }, text: { type: 'string' } },
+      },
+    },
+  },
+};
+const MEND_SYSTEM = `You finish a resume that is nearly done. You get bullets with what is wrong with each, and the pieces of the person's own resume and facts each rests on.
+
+Put right only what is listed, changing as little as you can:
+- "last line is only a word or two": make it shorter by the letters given, or longer with a true detail from its sources, so it ends well along a line.
+- "the page has room": if its sources hold a true detail the bullet leaves out, add it. If they don't, leave the bullet alone.
+- "short" entries need more bullets. If one bullet there tells two accomplishments, give it one of them and add the other as a new bullet. Never repeat something already said, and never add one the pieces don't support.
+
+Say only what the sources say: no new tool, number, result or role, and a team's result stays a team's. One accomplishment a bullet, starting with a strong verb, no semicolon, no full stop at the end, no blanks.`;
+const CAN_MEND = ['pages', 'stubs', 'count', 'joined', 'bullets'];
+
+// Whether a job's bullets still say everything they did, each thing once. `now` are the bullets
+// after the second go, of which `changed` (ids) are new or reworded; `always` are the facts that
+// have to stay.
+function saysTheSame(old, now, changed, always) {
+  if (now.some(b => changed.has(b.id) && b.state === 'heldback')) return false; // the second read turned it down
+  const figures = bs => new Set(bs.flatMap(b => b.text.match(/\d[\d,.]*\d|\d/g) ?? []).map(n => n.replace(/,/g, '')));
+  const has = figures(now);
+  if ([...figures(old)].some(n => !has.has(n))) return false;
+  if (always.some(f => old.some(b => tells(b, f)) && !now.some(b => tells(b, f)))) return false;
+  // How much of what a line rests on it says, by its words.
+  const share = (words, text) => { const said = gist(text); return words.size ? [...words].filter(w => said.has(w)).length / words.size : 1; };
+  for (const b of old) {
+    for (const s of b.sources) {
+      const words = gist(s.text), was = share(words, b.text);
+      if (was >= 0.3 && !now.some(x => share(words, x.text) >= Math.min(0.3, was))) return false;
+    }
+  }
+  // Two lines that share most of their words are one thing said twice.
+  return now.every((b, i) => !changed.has(b.id) || now.every((x, k) => k === i || loose(x.text) !== loose(b.text) && Math.max(share(gist(b.text), x.text), share(gist(x.text), b.text)) < 0.7));
+}
+
+// `record`: what finish() gave, plus `pagesWanted` and its `checks`. Returns a better one with
+// its own checks, or null to keep it.
+export async function mend(record, inv, { client } = {}) {
+  const failed = new Set(record.checks.filter(c => c.status === 'fail').map(c => c.id));
+  // A page that's too full is nuj's to cut or the person's to choose: words can't fix it.
+  const roomy = failed.has('pages') && record.pages <= (record.pagesWanted ?? 1);
+  if (!CAN_MEND.some(id => failed.has(id) && (id !== 'pages' || roomy))) return null;
+  const doc = structuredClone(record.doc);
+  const places = doc.sections.filter(s => s.kind !== 'skills' && s.kind !== 'text' && !isEducation(s)).flatMap(s => s.entries.flatMap(e => e.bullets.map(b => ({ e, b }))));
+  const stubs = new Map((await stubsOf(doc)).map(x => [x.id, x.letters]));
+  const clean = t => scrub(t, inv.person);
+  const lines = places.map(({ e, b }) => ({ e, b, problems: [
+    ...styleProblems(b.text), ...(stubs.has(b.id) ? [`its last line is only a word or two: make it at least ${stubs.get(b.id) + 3} letters shorter, or 25 longer`] : []), ...(roomy ? ['the page has room'] : []),
+  ] })).filter(x => x.problems.length).slice(0, 16);
+  const own = bulletsOf(inv);
+  const piecesOf = id => [...[...own.values()].filter(b => b.entry === id).map(b => ({ id: b.id, text: b.text })), ...inv.facts.filter(f => f.entry === id).map(f => ({ id: f.ref, text: f.text, who: f.who, fact: true }))];
+  const short = (record.counts ?? []).map(c => ({ ...c, e: doc.sections.flatMap(s => s.entries).find(e => e.id === c.id) })).filter(c => c.e && c.e.bullets.length < c.n);
+  for (const c of short) for (const b of c.e.bullets) if (!lines.some(x => x.b.id === b.id)) lines.push({ e: c.e, b, problems: [] });
+  if (!lines.length) return null;
+  const show = p => ({ id: p.id, text: clean(p.text), ...(p.who === 'team' && { team: true }) });
+  const out = await ask({
+    name: 'resume_mend', schema: MEND_SCHEMA, system: MEND_SYSTEM, client, maxTokens: 6000,
+    user: JSON.stringify({
+      bullets: lines.map(({ e, b, problems }) => ({ id: b.id, entry: clean(entryName(e)), text: clean(b.text), problems, sources: b.sources.map(show) })),
+      short: short.map(c => ({ entry: c.id, name: clean(c.name), more: c.n - c.e.bullets.length, pieces: piecesOf(c.id).map(show) })),
+    }),
+  });
+
+  const contextOf = e => [e.title, e.subtitle, e.tech].join('\n');
+  const said = new Set(places.map(({ b }) => loose(b.text)));
+  const changed = new Set();
+  // Only a line that holds up by itself: one that would be held back changes nothing.
+  const good = (b, e) => { const j = judge(b, contextOf(e)); return ['rewritten', 'new'].includes(j.state) && !styleProblems(j.text).length && !said.has(loose(j.text)) ? j : null; };
+  for (const a of list(out?.bullets)) {
+    const at = lines.find(x => x.b.id === a?.id);
+    if (!at || changed.has(at.b.id)) continue;
+    const { tried, unread, triedUnread, ...b } = at.b;
+    const now = good({ ...b, text: tidyLine(a.text), was: b.sources.find(s => !s.fact)?.text ?? null }, at.e);
+    if (!now) continue;
+    at.e.bullets[at.e.bullets.findIndex(x => x.id === b.id)] = now;
+    said.add(loose(now.text));
+    changed.add(b.id);
+  }
+  for (const a of list(out?.added)) {
+    const c = short.find(x => x.id === a?.entry);
+    if (!c || c.e.bullets.length >= c.n) continue;
+    const sources = piecesOf(c.id).filter(p => list(a.sources).includes(p.id));
+    const now = sources.length && good({ id: `m${changed.size + 1}`, text: tidyLine(a.text), sources, was: sources.find(s => !s.fact)?.text ?? null, bold: [], priority: 3 }, c.e);
+    if (!now) continue;
+    c.e.bullets.push(now);
+    said.add(loose(now.text));
+    changed.add(now.id);
+  }
+  if (!changed.size) return null;
+  const proof = await proofread({ doc }, inv, { client, only: changed });
+  if (proof.state !== 'complete') return null; // nothing goes in that wasn't read twice
+  // All of a job's changes or none: a line shortened to make room for a new one that then fell
+  // through would lose what it said.
+  let any = false;
+  for (const e of doc.sections.flatMap(s => s.entries).filter(x => x.bullets.some(b => changed.has(b.id)))) {
+    const old = record.doc.sections.flatMap(s => s.entries).find(x => x.id === e.id).bullets;
+    if (saysTheSame(old, e.bullets, changed, promised(inv))) any = true; else e.bullets = structuredClone(old);
+  }
+  if (!any) return null;
+  const next = { ...await finish({ ...record, doc, spare: record.cut }, inv, { pages: record.pagesWanted }), pagesWanted: record.pagesWanted };
+  next.checks = (await buildFiles(next)).checks;
+  const rank = { pass: 0, unknown: 1, fail: 2 };
+  const was = new Map(record.checks.map(c => [c.id, rank[c.status]]));
+  if (next.checks.some(c => rank[c.status] > (was.get(c.id) ?? 0))) return null;
+  const fails = checks => checks.filter(c => c.status === 'fail').length;
+  const better = fails(next.checks) < fails(record.checks) || (await straggling(next.doc)).length < stubs.size;
+  return better ? next : null;
 }
 
 // Both files, with the checks run on the files themselves. `record`: what finish() gave,
@@ -708,6 +872,8 @@ export function checklist(record, found) {
   const check = (id, label, pass, note = '') => ({ id, label, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail', note });
   const full = found.reach >= 0.85;
   const lost = found.lost ?? [];
+  const counts = (record.counts ?? []).map(c => ({ ...c, has: doc.sections.flatMap(s => s.entries).find(e => e.id === c.id)?.bullets.length ?? 0 }));
+  const off = counts.filter(c => c.has !== c.n);
   return [
     check('pages', want === 1 ? 'Fits on one page, and fills it' : `Fits on ${want} pages`, found.pages <= want && (want > 1 || full),
       found.pages > want && allPromised && record.always.length + record.keep.length ? `It runs to ${many(found.pages, 'page')}, and everything on it is something you always use or keep. Take out a line, turn off Always for one in My facts, or tailor again with two pages.`
@@ -719,9 +885,11 @@ export function checklist(record, found) {
     secondRead(record.proofread, everyLine.filter(b => b.unread).length, check),
     check('bullets', 'Bullets lead with what you did', !weak.length, weak.length ? `${many(weak.length, 'bullet')} still ${weak.length === 1 ? 'reads' : 'read'} like a duty.` : `${withFigure} of ${bullets.length} give a number.`),
     check('joined', 'One accomplishment a bullet, no semicolons', !joined.length, joined.length ? `${many(joined.length, 'line')} ${joined.length === 1 ? 'has' : 'have'} a semicolon.` : ''),
+    check('stubs', 'No line ends on just a word or two', !found.stubs, found.stubs ? `${many(found.stubs, 'line')} ${found.stubs === 1 ? 'does' : 'do'}. Edit ${found.stubs === 1 ? 'it' : 'them'} a few words shorter or longer.` : ''),
     check('bold', 'Only key figures are bold', !tooBold.length),
     ...(skills.length ? [check('skills', 'Each skills line fits on one line', found.skillsOneLine)] : []),
     ...(record.keep.length ? [check('keep', 'Everything you always keep is there', !gone.length, gone.map(k => k.name).join(', '))] : []),
+    ...(counts.length ? [check('count', 'Each has the number of bullets you set', !off.length, off.map(c => `${c.name} has ${c.has}, not ${c.n}.${c.has < c.n ? ' Add a fact about it, or put one back.' : ''}`).join(' '))] : []),
     ...(record.always.length ? [check('always', 'Facts you always use are used', !unused.length, unused.length ? `Missing: ${unused.map(f => `"${clip(f.text, 70)}"`).join(', ')}. Put it back if it's under Left out, or tailor again. To leave it off, turn off Always use in My facts.` : '')] : []),
     check('tidy', 'Nothing overlaps or runs off the page', found.tidy),
     check('readable', 'Hiring software can read every line', found.readable),

@@ -413,11 +413,14 @@ export async function fitDoc(source, { pages = 1, keep = new Set(), trim = true,
   return { doc, cut, cutSkills, spacing, pages: best.pages, fill: Math.round(best.fill * 100) / 100 };
 }
 
-// Bullets whose last line is one short word, which wastes a line.
-export async function straggling(doc) {
+// Bullets whose last line is only a word or two, which wastes a line and looks unfinished.
+const STUB = 80; // points: about a seventh of the line
+export const straggling = async doc => (await stubsOf(doc)).map(x => x.id);
+// The same with how many letters are on that last line: how much to cut to lose it.
+export async function stubsOf(doc) {
   const m = await loadMeasurer(doc);
-  return layout(doc, spacingAt(1), m).rows
-    .filter(r => r.type === 'bullet' && r.lines.length > 1 && r.lines.at(-1).width < 40).map(r => r.id);
+  return layout(doc, spacingAt(1), m).rows.filter(r => r.type === 'bullet' && r.lines.length > 1 && r.lines.at(-1).width < STUB)
+    .map(r => ({ id: r.id, letters: r.lines.at(-1).words.map(w => w.map(x => x.text).join('')).join(' ').length }));
 }
 
 // ---- the PDF ------------------------------------------------------------------------------
@@ -612,6 +615,7 @@ export async function readBack(doc, pdfBytes, docxBytes) {
     reach: Math.round((PAGE.h - CLOSE.margin - bottom) / (PAGE.h - CLOSE.margin * 2) * 100) / 100,
     // Compared with the words as they were written, not as the font could show them.
     readable: [doc.name, ...doc.sections.filter(hasContent).map(s => s.title), ...bullets.map(b => b.text)].every(t => all.includes(squash(t))), sameWords,
+    stubs: (await straggling(doc)).length,
     // Letters the PDF has no shape for, and where: [{ where, letters }].
     lost: [...fieldsOf(doc)].map(([where, t]) => ({ where, letters: [...new Set(plain(t).replace(JOINERS, ''))].filter(c => !m.known.has(c.codePointAt(0))).join('') })).filter(x => x.letters),
   };

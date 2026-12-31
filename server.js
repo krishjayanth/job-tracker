@@ -1093,11 +1093,11 @@ app.patch('/api/insights/review/items/:id', (req, res) => {
 // What the Resume page needs: the list, My facts, and the jobs, schools and projects on the
 // current resume, for saying what a fact is about and what's always kept.
 async function tailorPage(user, current) {
-  const { facts, keep, list, sections } = await tailoredFor(user.id);
+  const { facts, keep, counts, list, sections } = await tailoredFor(user.id);
   const inv = current && inventoryOf({ text: current.text, sections: sections[sectionsKey(current.text)] ?? null });
   const entries = (inv?.sections ?? []).flatMap(s => s.entries).filter(e => e.title || e.subtitle);
   return {
-    facts, keep, rev: factsRev({ facts, keep }),
+    facts, keep, counts, rev: factsRev({ facts, keep, counts }),
     // `kept`: what it's called in the always-keep list, if it's there.
     entries: entries.map(e => ({ key: entryKey(e), name: [e.title, e.subtitle].filter(Boolean).join(', '), kept: keep.find(k => entryFor(k, entries) === e) ?? null })),
     list: list.map(tailoredMeta).reverse(),
@@ -1105,9 +1105,9 @@ async function tailorPage(user, current) {
 }
 
 app.put('/api/facts', async (req, res) => {
-  const { facts, keep, error } = checkFacts(req.body);
+  const { facts, keep, counts, error } = checkFacts(req.body);
   if (error) return res.status(400).json({ error });
-  const saved = await saveFacts(req.account.id, { facts, keep, rev: req.body.rev });
+  const saved = await saveFacts(req.account.id, { facts, keep, counts, rev: req.body.rev });
   // `current` lets the page make the same change to the newer list and save again.
   if (saved.error) return res.status(409).json(saved);
   broadcast(req.account.id, 'tailored');
