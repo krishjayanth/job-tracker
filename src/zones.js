@@ -24,15 +24,20 @@ const ZONE_WORDS = {
 export const ZONE_PATTERN = Object.keys(ZONE_WORDS).join('|');
 export const zoneFromWord = word => ZONE_WORDS[String(word || '').toLowerCase()] ?? null;
 
-// The calendar date and clock time an instant shows in a zone (month from 0, like Date).
-export function partsIn(date, timeZone) {
-  const parts = new Intl.DateTimeFormat('en-US', {
+// Reads the calendar date and clock time an instant shows in a zone (month from 0, like
+// Date). Setting up is the slow part, so for many dates keep the function this returns.
+export function partsReader(timeZone) {
+  const format = new Intl.DateTimeFormat('en-US', {
     timeZone: zoneOr(timeZone), hourCycle: 'h23',
     year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-  }).formatToParts(date);
-  const get = type => Number(parts.find(p => p.type === type).value);
-  return { year: get('year'), month: get('month') - 1, day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+  });
+  return date => {
+    const parts = format.formatToParts(date);
+    const get = type => Number(parts.find(p => p.type === type).value);
+    return { year: get('year'), month: get('month') - 1, day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+  };
 }
+export const partsIn = (date, timeZone) => partsReader(timeZone)(date);
 
 // The instant a wall-clock time in a zone stands for. Day and month may run over (day 32
 // is the 1st of the next month), as with Date.UTC. The zone's offset is checked twice, so
