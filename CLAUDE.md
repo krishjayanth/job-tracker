@@ -75,7 +75,8 @@ defines (functions called later can use anything). D3 is served from `node_modul
   works in the background (`src/tailorjobs.js`), broadcasting each step; it always ends ready or failed, within a time limit. The resume and My facts become numbered pieces
   (`inventoryOf`); the AI returns lines with the pieces they rest on, never titles, employers or dates.
   `checkTailored` sends unsupported lines back to the person's own words, `proofread` is a second AI read that goes
-  through the same checks, and `finish` fits the page by cutting the lowest-priority lines, never the 11 pt type. When a check still fails that wording could fix, `mend` gives the AI one more go at those lines and keeps it only if the page is better. The
+  through the same checks, and `finish` fits the page by cutting the lowest-priority lines, never the 11 pt type. The page is the Mays
+  Business School format, not Jake's: `maysOrder` puts each entry's employer and place over its role and dates, however it was read. When a check still fails that wording could fix, `mend` gives the AI one more go at those lines and keeps it only if the page is better. The
   main resume is never changed. Files aren't stored: `buildFiles` makes them from the saved record each time and the
   checklist is run on the files. Fonts are trimmed with `subset-font`, not pdf-lib's own subsetting, which silently
   blanks most of Carlito's letters while the text still reads back; look at a rendered page after touching this.
