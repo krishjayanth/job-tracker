@@ -27,3 +27,26 @@ test('the Excel export opens, with a row for each application and each event', a
   assert.equal(timeline.rowCount, 4);
   assert.equal(timeline.getCell('D3').value, 'Applied (set by you)', 'newest first');
 });
+
+// Excel has no time zones: a cell shows the date and time it was given. 8:30 PM in Chicago
+// is already tomorrow in UTC, so writing UTC put evening applications on the wrong day.
+const EVENING = '2026-10-02T01:30:15.000Z';
+const evening = [{ ...applications[0], appliedAt: EVENING, lastActivity: '2027-01-05T05:59:00.000Z',
+  events: [{ stage: 'applied', date: EVENING, messageId: 'm1', subject: 'Thanks for applying' }] }];
+const cells = async options => {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await buildWorkbook(evening, options));
+  const apps = wb.getWorksheet('Applications');
+  return [apps.getCell('E2'), apps.getCell('F2'), wb.getWorksheet('Timeline').getCell('A2')].map(c => c.value.toISOString());
+};
+
+test('the Excel export shows dates and times where you are, like the page does', async () => {
+  assert.deepEqual(await cells({ timeZone: 'America/Chicago' }),
+    ['2026-10-01T20:30:15.000Z', '2027-01-04T23:59:00.000Z', '2026-10-01T20:30:15.000Z'], 'behind UTC, in summer and winter time');
+  assert.deepEqual(await cells({ timeZone: 'Asia/Kolkata' }),
+    ['2026-10-02T07:00:15.000Z', '2027-01-05T11:29:00.000Z', '2026-10-02T07:00:15.000Z'], 'ahead of UTC');
+});
+
+test('the Excel export still opens when the time zone is missing or unknown', async () => {
+  for (const timeZone of [null, undefined, 'Mars/Olympus']) assert.equal((await cells({ timeZone })).length, 3);
+});

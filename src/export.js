@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { isWebLink } from './input.js';
+import { partsIn } from './zones.js';
 
 const STAGE_LABEL = {
   applied: 'Applied', oa: 'Assessment', interview: 'Interview', offer: 'Offer', rejected: 'Rejected', withdrawn: 'Withdrawn',
@@ -22,8 +23,17 @@ function styleSheet(ws) {
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columnCount } };
 }
 
-// Builds an .xlsx with one row per application plus a sheet of every email event.
-export async function buildWorkbook(applications) {
+// Excel has no time zones, and ExcelJS writes a date as it reads in UTC. So a date is moved to
+// read, in UTC, as it does on the person's own clock. Otherwise something you applied to in the
+// evening in Chicago would be on the next day in the spreadsheet, and not match the page.
+function excelDate(iso, timeZone) {
+  const p = partsIn(new Date(iso), timeZone);
+  return new Date(Date.UTC(p.year, p.month, p.day, p.hour, p.minute, p.second));
+}
+
+// Builds an .xlsx with one row per application plus a sheet of every email event, with
+// dates as they are in `timeZone`.
+export async function buildWorkbook(applications, { timeZone } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'nuj';
   wb.created = new Date();
@@ -48,8 +58,8 @@ export async function buildWorkbook(applications) {
       role: a.role,
       jobId: a.jobId,
       status: STAGE_LABEL[a.status],
-      applied: new Date(a.appliedAt),
-      last: new Date(a.lastActivity),
+      applied: excelDate(a.appliedAt, timeZone),
+      last: excelDate(a.lastActivity, timeZone),
       latest: decode(a.events.at(-1)?.subject),
       emails: a.events.filter(e => e.messageId).length,
       source: a.source === 'gmail' ? 'Gmail' : 'Manual',
@@ -75,7 +85,7 @@ export async function buildWorkbook(applications) {
     .sort((x, y) => y.e.date.localeCompare(x.e.date));
   for (const { a, e } of events) {
     timeline.addRow({
-      date: new Date(e.date),
+      date: excelDate(e.date, timeZone),
       company: a.company,
       role: a.role,
       stage: STAGE_LABEL[e.stage] + (e.manual ? ' (set by you)' : ''),
