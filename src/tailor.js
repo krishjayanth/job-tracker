@@ -22,7 +22,8 @@ const MAX_LINE = 400;
 // ---- 1. the person's own words, numbered -------------------------------------------------
 
 // What an entry is called, to find it again in another version ("Always keep").
-export const entryKey = e => loose(`${e.title} ${e.subtitle}`);
+export const entryKey = e => loose(e.tools ? e.title : `${e.title} ${e.subtitle}`);
+export const entryLabel = e => [e.title, !e.tools && e.subtitle].filter(Boolean).join(', ');
 const entryName = e => e.title || e.subtitle || '';
 
 // The resume read into sections (by the AI, see structureResume; or nuj's own rules), as the
@@ -48,7 +49,7 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [], coun
       ...(s.items?.length ? [{ title: '', date: '', subtitle: '', location: '', tech: '', bullets: s.items, spans: s.spans }] : []),
       ...(s.entries || []),
     ].map(e => ({
-      id: id('e'), ...maysOrder({ title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '' }, s.title),
+      id: id('e'), ...maysOrder({ title: e.title || '', right: e.date || '', subtitle: e.subtitle || '', subright: e.location || '', tech: e.tech || '' }, s.title, s.kind),
       bullets: e.bullets.map((b, i) => bullet(b, e.spans?.[i])),
     }));
     return { ...base, kind: s.kind === 'list' ? 'list' : 'entries', skills: [], entries };
@@ -91,22 +92,30 @@ export function inventoryOf({ text, sections = null, facts = [], keep = [], coun
 // (Jake's format, which readings follow, has the role and dates on top): the employer, school or
 // project with its place, over the role, degree or tools with the dates. Nothing is reworded,
 // only which of the four corners each sits in; what's unclear stays where it was.
-const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|freelancer?|head|vp|c[eto]o)\b/i;
-const DEGREE = /\b(bachelor|master|associate of|doctor|diploma|minor|major|b\.?\s?[as]\.?|m\.?\s?[as]\.?|bba|mba|ph\.?d|ged)\b/i;
+//
+// Dates belong with the role and a place with the employer, so where they were says which name is
+// which. Words like "Intern" only decide when there are no dates to go by: plenty of employers
+// have one in their name ("Captain D's", "Volunteer Houston").
+const ROLE = /\b(engineer|developer|programmer|intern|internship|assistant|manager|lead|leader|analyst|scientist|designer|architect|consultant|director|coordinator|officer|president|founder|captain|chair|treasurer|secretary|member|volunteer|mentor|tutor|teacher|instructor|specialist|associate|representative|technician|researcher|fellow|administrator|supervisor|trainee|apprentice|clerk|cashier|cook|aide|crew|counselor|lifeguard|barista|server|nurse|accountant|editor|writer|ambassador|advisor|contractor|head|vp|c[eto]o)\b/i;
+const DEGREE = /\b(bachelor|master|associate|doctor|diploma|minor|major|b\.?\s?[as]\.?|m\.?\s?[as]\.?|bba|mba|ph\.?d|ged)\b/i;
 const SCHOOL = /\b(university|college|school|institute|academy|polytechnic)\b/i;
-export function maysOrder({ title, right, subtitle, subright, tech }, section) {
-  const school = /educat|academic|school/i.test(section), project = /project/i.test(section);
+export function maysOrder({ title, right, subtitle, subright, tech }, section, kind = '') {
+  const project = kind === 'projects' || /project/i.test(section);
+  const school = !project && /educat|schooling|^\s*academics?\s*$|academic background/i.test(section);
+  // `tools`: the second line is what it was made with, not a name for it (see entryFor).
+  const tools = Boolean(title && !subtitle && tech) || (project && /,/.test(subtitle));
   if (title && !subtitle && tech) { subtitle = tech; tech = ''; }
   const datesOnTop = DATED.test(right) && !DATED.test(subright);
-  if (title && subtitle && !project && !tech) {
-    const swap = school ? DEGREE.test(title) && !SCHOOL.test(title) && SCHOOL.test(subtitle)
-      // Dates go with the role, so with a place on the other line the top one is the role.
-      : ROLE.test(title) !== ROLE.test(subtitle) ? ROLE.test(title) : datesOnTop && Boolean(subright);
-    if (swap) [title, subtitle] = [subtitle, title];
+  if (title && subtitle && !project && !tools) {
+    const [top, under] = [title, subtitle];
+    const swap = datesOnTop
+      ? (school ? !(SCHOOL.test(top) && !DEGREE.test(top) && !SCHOOL.test(under)) : Boolean(subright) || ROLE.test(top) || !ROLE.test(under))
+      : !DATED.test(subright) && (school ? DEGREE.test(top) && !SCHOOL.test(top) && SCHOOL.test(under) : ROLE.test(top) && !ROLE.test(under));
+    if (swap) [title, subtitle] = [under, top];
   }
   // With nothing to put beside them on a second line, dates stay on the first.
   if (datesOnTop && (subtitle || subright)) [right, subright] = [subright, right];
-  return { title, right, subtitle, subright, tech };
+  return { title, right, subtitle, subright, tech, ...(tools && { tools }) };
 }
 
 // "Java, AWS (EC2, RDS), Git" as three: commas inside brackets don't split.
@@ -127,7 +136,8 @@ export function splitSkills(value) {
 export function entryFor(about, entries) {
   const want = loose(about);
   if (!want) return null;
-  const names = e => [e.title, e.subtitle, `${e.title} ${e.subtitle}`, `${e.subtitle} ${e.title}`].map(loose).filter(Boolean);
+  // A project's tools aren't its name: "Python Tutoring Club" isn't the app made with Python.
+  const names = e => (e.tools ? [e.title] : [e.title, e.subtitle, `${e.title} ${e.subtitle}`, `${e.subtitle} ${e.title}`]).map(loose).filter(Boolean);
   return entries.find(e => names(e).includes(want))
     ?? (want.length >= 5 ? entries.find(e => names(e).some(x => x.length >= 5 && (` ${x} `.includes(` ${want} `) || ` ${want} `.includes(` ${x} `)))) : null);
 }
@@ -881,7 +891,8 @@ export function checklist(record, found) {
   const joined = everyLine.filter(b => b.text.includes(';'));
   const heldBack = everyLine.filter(b => b.state === 'heldback').length;
   const edited = everyLine.filter(b => b.state === 'edited').length;
-  const tooBold = everyLine.filter(b => b.bold.join('').length > b.text.length * 0.45);
+  // A label ("Awards:") is bold by the format, so it isn't counted.
+  const tooBold = everyLine.filter(b => b.bold.filter(p => p !== b.text.match(LABEL)?.[0]).join('').length > b.text.length * 0.45);
   const gone = record.keep.filter(k => !doc.sections.some(s => s.entries.some(e => e.id === k.id)));
   const unused = record.always.filter(f => !everyLine.some(b => tells(b, f)));
   // Nothing left that nuj may cut by itself.

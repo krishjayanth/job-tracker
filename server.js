@@ -31,7 +31,7 @@ import { resumeToLatex, latexToText, replaceItem, resumeFromLines, STARTER } fro
 import { compileLatex, CompileError, COMPILE_SERVICE } from './src/compile.js';
 import { writePdfEdits, PdfEditError } from './src/pdfedit.js';
 import { aiStatus, reserveRun, hashOf, findLine, reviewInput, writeReview, checkApplicationFit, demoReview, demoFit, serverUsage, structureResume, CONSENT_VERSION, AI_KEY, DAILY_LIMIT, SERVER_DAILY_LIMIT, clientFor } from './src/ai.js';
-import { inventoryOf, entryKey, entryFor, withPage } from './src/tailor.js';
+import { inventoryOf, entryKey, entryLabel, entryFor, withPage } from './src/tailor.js';
 import { filesFor, forgetFiles } from './src/tailoredfiles.js';
 import { startTailoring, stopTailoring, settleInterrupted, patchTailored } from './src/tailorjobs.js';
 import { tailoredFor, updateTailored, checkFacts, sectionsKey, tailoredMeta, fileName, applyEdit, cannotStart, takeOn, saveFacts, factsRev, linkApplication } from './src/tailored.js';
@@ -1099,7 +1099,7 @@ async function tailorPage(user, current) {
   return {
     facts, keep, counts, rev: factsRev({ facts, keep, counts }),
     // `kept`: what it's called in the always-keep list, if it's there.
-    entries: entries.map(e => ({ key: entryKey(e), name: [e.title, e.subtitle].filter(Boolean).join(', '), kept: keep.find(k => entryFor(k, entries) === e) ?? null })),
+    entries: entries.map(e => ({ key: entryKey(e), name: entryLabel(e), kept: keep.find(k => entryFor(k, entries) === e) ?? null })),
     list: list.map(tailoredMeta).reverse(),
   };
 }

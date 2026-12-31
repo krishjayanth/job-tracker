@@ -199,7 +199,7 @@ export function boldRuns(text, phrases = []) {
   return runs;
 }
 
-export const DATED = /\b(?:19|20)\d\d\b|\b(?:present|current|ongoing)\b/i;
+export const DATED = /\b(?:19|20)\d\d\b|['’‘]\d\d\b|\b\d{1,2}\/\d{2}\b|\b(?:present|current|ongoing)\b/i;
 const skillRuns = s => (s.label ? [{ text: `${s.label}: `, bold: true }, { text: s.items.join(', ') }] : [{ text: s.items.join(', ') }]);
 const hasContent = s => (s.kind === 'skills' ? s.skills?.some(k => k.items.length) : s.entries?.length);
 
