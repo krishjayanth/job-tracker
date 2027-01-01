@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { getKv, setKv, deleteKv, deleteKvPrefix, listKvKeys, getFile, setFile, deleteFile, deleteFilePrefix, listFileKeys } from './store.js';
 import { BULLET, bodyOf, carryOnCount } from './lines.js';
-import { MAX_LATEX } from './latex.js';
+import { MAX_LATEX, isMays } from './latex.js';
 
 export const MAX_VERSIONS = 5;
 export const MAX_TEXT = 40_000;
@@ -291,7 +291,7 @@ export function deleteVersion(userId, id) {
 }
 
 // ---- a version's LaTeX -------------------------------------------------------------------
-// A version made in Jake's Resume format keeps its LaTeX. Its text is always worked out from
+// A version built in LaTeX keeps it. Its text is always worked out from
 // the LaTeX, and its PDF is the LaTeX compiled, so all three say the same thing: saving one
 // saves all three, after the compile worked (see compile.js). Returns the version and the
 // LaTeX it had before (for Undo).
@@ -394,6 +394,9 @@ export async function forgetResumes(userId) {
 export function versionMeta({ text, latex, ...meta }) {
   // A LaTeX version says so; its source is fetched with the version when it's edited.
   if (latex) meta.latex = true;
+  // One from before nuj made everything in the Mays format still works as it is, and the page
+  // offers to rebuild it.
+  if (latex && !isMays(latex)) meta.otherFormat = true;
   if (!meta.pdf) return meta;
   const { textHash: _, edits: __, ...pdf } = meta.pdf;
   const applied = pdfEditsFor({ text, pdf: meta.pdf });

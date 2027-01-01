@@ -117,7 +117,7 @@ function resumeEmptyHtml() {
       <div class="drop-actions">
         <button class="btn btn-primary" type="button" data-resume-file>${icon('upload')}Choose a file</button>
         <button class="btn" type="button" data-resume-paste>Paste text instead</button>
-        <button class="btn" type="button" data-latex-starter>${icon('file')}Start with Jake's Resume</button>
+        <button class="btn" type="button" data-latex-starter>${icon('file')}Start with the Mays format</button>
       </div>
       <span class="fine">${icon('shield')}nuj keeps the text, and a PDF so it can show you its pages. Only you can see them.</span>
     </section>`;
@@ -260,7 +260,7 @@ async function openVersionDialog({ id = null, text = '', note = '', file = null,
   // A LaTeX version is edited as LaTeX: its text and PDF are made from it when it's saved.
   editingLatex = Boolean(v?.latex);
   resumeDialog.classList.toggle('latex', editingLatex);
-  $('label[for="rv-text"]').textContent = editingLatex ? 'LaTeX (Jake\'s Resume format)' : 'Resume text';
+  $('label[for="rv-text"]').textContent = editingLatex ? 'LaTeX' : 'Resume text';
   $('#rv-file-btn').hidden = editingLatex;
   $('#resume-dialog-title').textContent = v ? `Edit ${v.name}` : 'Add a resume version';
   $('#resume-dialog-sub').textContent = editingLatex
@@ -589,7 +589,7 @@ $('#view-resume').addEventListener('click', async e => {
   }
 });
 
-// ---- resumes in LaTeX: Jake's Resume format, built into a PDF by an online service ----
+// ---- resumes in LaTeX: the Mays format, built into a PDF by an online service ----
 // Its LaTeX goes to that service each time it's built, so it's asked once first.
 const latexDialog = $('#latex-consent');
 let afterLatexConsent = null;
@@ -1092,11 +1092,11 @@ function resumeReviewHtml() {
             ${[['pdf', 'PDF'], ['text', 'Text']].map(([m, label]) => `<button type="button" data-review-mode="${m}" aria-pressed="${reviewMode === m}">${label}</button>`).join('')}
           </div>` : ''}
           <button class="btn btn-sm btn-quiet review-wide" type="button" data-review-wide aria-pressed="${reviewWide}" title="${reviewWide ? 'Put the review back beside the page' : 'Show the page wider, with the review under it'}">${icon('expand')}<span>${reviewWide ? 'Narrower' : 'Wider'}</span></button>
+          ${shownVersion?.latex && !shownVersion.otherFormat ? '' : `<button class="btn btn-sm btn-quiet" type="button" data-latex-build="${esc(r.versionId)}" title="Make a new version of this resume in the Texas A&amp;M Mays Business School format, and build its PDF">${icon('file')}<span>Rebuild in the Mays format</span></button>`}
           ${shownVersion?.latex
-            ? `<span class="v-tag latex-tag" title="Made in Jake's Resume format. Changes edit its LaTeX and build the PDF again.">LaTeX</span>
+            ? `<span class="v-tag latex-tag" title="Made with LaTeX. Changes edit its LaTeX and build the PDF again.">LaTeX</span>
                <button class="btn btn-sm" type="button" data-version-edit="${esc(r.versionId)}" aria-label="Edit the LaTeX of ${esc(r.name)}">Edit LaTeX</button>`
-            : `<button class="btn btn-sm btn-quiet" type="button" data-latex-build="${esc(r.versionId)}" title="Make a new version of this resume in Jake's Resume format, as LaTeX, and build its PDF">${icon('file')}<span>Rebuild in Jake's format</span></button>
-               <button class="btn btn-sm" type="button" data-version-edit="${esc(r.versionId)}" aria-label="Edit the text of ${esc(r.name)}">Edit text</button>`}
+            : `<button class="btn btn-sm" type="button" data-version-edit="${esc(r.versionId)}" aria-label="Edit the text of ${esc(r.name)}">Edit text</button>`}
         </div>
       </div>
       <div class="review-grid${reviewWide ? ' wide' : ''}">

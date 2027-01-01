@@ -850,7 +850,7 @@ app.post('/api/resume/:id/rewrite', async (req, res) => {
   res.json({ version: versionMeta(result.version), before: result.before });
 });
 
-// --- resumes in LaTeX (Jake's Resume format; see latex.js and compile.js) ------------------
+// --- resumes in LaTeX (the Mays format; see latex.js and compile.js) ------------------------
 // The LaTeX is sent to an online compiler to make the PDF, so it's asked first, separately
 // from OpenAI: someone can build in LaTeX without the AI.
 app.post('/api/resume/latex-consent', (req, res) => {
@@ -877,7 +877,7 @@ async function compileOrError(latex) {
   }
 }
 
-// Rebuild a version in Jake's format, as a new version (the original stays as it was). The AI
+// Rebuild a version in the Mays format, as a new version (the original stays as it was). The AI
 // sorts the resume into sections when you've allowed it (and it doesn't send your name or
 // contact details; nuj fills those in itself); otherwise nuj's own rules do.
 app.post('/api/resume/:id/latex', async (req, res) => {
@@ -909,7 +909,8 @@ app.post('/api/resume/:id/latex', async (req, res) => {
   const latex = resumeToLatex(resume);
   const pdf = await compileOrError(latex);
   if (pdf.error) return res.status(502).json({ error: pdf.error });
-  const name = `${source.name} (Jake's format)`.slice(0, 60);
+  // "Spring resume (… format)", rebuilt, is "Spring resume (Mays format)".
+  const name = `${source.name.replace(/ \([^()]*format\)$/i, '').slice(0, 46)} (Mays format)`;
   // Starts today: it's the resume you'll send from now on. The original keeps the
   // applications it went out with.
   const { version, error } = await addVersion(user.id, { name, text: latexToText(latex) });
@@ -920,7 +921,7 @@ app.post('/api/resume/:id/latex', async (req, res) => {
   res.json({ version: versionMeta(saved.version), by });
 });
 
-// A new version from Jake's own example, to fill in, for someone with no resume yet.
+// A new version from the format's example, to write over, for someone with no resume yet.
 app.post('/api/resume/latex-starter', async (req, res) => {
   const user = req.account;
   const blocked = latexBlocked(user);
@@ -928,7 +929,7 @@ app.post('/api/resume/latex-starter', async (req, res) => {
   if ((await listVersions(user.id)).length >= MAX_VERSIONS) return res.status(400).json({ error: `You can keep up to ${MAX_VERSIONS} versions. Delete one to add another` });
   const pdf = await compileOrError(STARTER);
   if (pdf.error) return res.status(502).json({ error: pdf.error });
-  const { version, error } = await addVersion(user.id, { name: "Jake's Resume", text: latexToText(STARTER) });
+  const { version, error } = await addVersion(user.id, { name: 'Mays format example', text: latexToText(STARTER) });
   if (error) return res.status(400).json({ error });
   const saved = await saveLatex(user.id, version.id, { latex: STARTER, text: latexToText(STARTER), pdf: pdf.pdf });
   if (saved.error) return res.status(saved.status || 400).json({ error: saved.error });
