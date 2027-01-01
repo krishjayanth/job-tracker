@@ -1287,6 +1287,8 @@ table.apps { width: 100%; border-collapse: collapse; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .tab-indicator { transition: none; }
+  /* Even .01ms keeps the panel's buttons hidden for a moment, too late to move the focus to one. */
+  .drawer, .drawer * { transition: none !important; }
   /* The Undo countdown is information, not decoration: it keeps its real length (UNDO_SHOW_MS). */
   .toast .toast-timer { animation-duration: 5s !important; }
   /* The command menu still fades, just without the scale. */

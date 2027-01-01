@@ -112,6 +112,24 @@ const dueTime = iso => {
   return d.getHours() === 23 && d.getMinutes() === 59 ? '' : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 };
 
+// Lists are drawn again on every update, and whatever had the focus goes with the old ones,
+// which would put someone using the keyboard back at the top of the page. So where the focus
+// is gets noted as "the status box of this application in the table", and found again after.
+const KEPT_LISTS = ['#rows', '#action-list', '#agenda', '#cal-grid', '#drawer .drawer-head', '#drawer .timeline'];
+const KEPT_KEYS = ['data-id', 'data-open', 'data-pick', 'data-status-for', 'data-close', 'data-fix', 'data-remove-event'];
+function placeOf(el) {
+  const list = KEPT_LISTS.find(sel => el?.closest?.(sel));
+  const key = list && KEPT_KEYS.find(k => el.hasAttribute(k));
+  if (!key) return null;
+  const sel = `[${key}="${CSS.escape(el.getAttribute(key))}"]`;
+  // One application can be on the calendar twice, so which of them it was counts too.
+  return { list, sel, nth: [...$(list).querySelectorAll(sel)].indexOf(el) };
+}
+function focusPlace(place) {
+  const same = place ? $(place.list)?.querySelectorAll(place.sel) : null;
+  (same?.[place.nth] || same?.[0])?.focus({ preventScroll: true });
+}
+
 const pill = s => `<span class="pill" style="--c:${color(s)}">${STAGE_LABEL[s]}</span>`;
 const latestEvent = a => a.events.at(-1);
 
