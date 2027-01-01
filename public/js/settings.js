@@ -189,7 +189,8 @@ rowsEl.addEventListener('click', e => {
 });
 rowsEl.addEventListener('keydown', e => {
   if (e.target.tagName !== 'TR') return;
-  if (e.key === 'Enter') openById(e.target.dataset.id);
+  // Opening moves to the panel's Close button, and the rest of the same key press would click it.
+  if (e.key === 'Enter') { e.preventDefault(); openById(e.target.dataset.id); }
   // Space ticks the focused row, like a checkbox; Shift+Space ticks the range.
   if (e.key === ' ') {
     e.preventDefault();

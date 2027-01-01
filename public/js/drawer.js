@@ -6,7 +6,15 @@
 
 // ---------------------------------------------------------------- drawer
 let openId = null;
+// Where closing the panel takes you back to: what you opened it from, and its place in the
+// list, since the list has often been drawn again by then.
 let lastFocus = null;
+let lastPlace = null;
+function rememberFocus() {
+  if ($('#drawer').classList.contains('open')) return; // only its contents are changing
+  lastFocus = document.activeElement;
+  lastPlace = placeOf(lastFocus);
+}
 
 const needsCheck = e => e.review?.length && !e.reviewed;
 
@@ -378,7 +386,7 @@ const savedNote = (text, tone = '') => {
 // Adding an application: one form and an Add button, since there's nothing to save into yet.
 function openNewDrawer() {
   openId = null;
-  lastFocus = document.activeElement;
+  rememberFocus();
   const a = { company: '', role: '', jobId: '', url: '', notes: '', status: 'applied' };
   delete $('#drawer').dataset.stage;
   $('#drawer').innerHTML = `
@@ -424,7 +432,7 @@ function openDrawer(app) {
   if (!app) return openNewDrawer();
   const a = app;
   openId = a.id;
-  lastFocus = document.activeElement;
+  rememberFocus();
 
   // What happened first (any email to check, then the timeline); the details you can
   // edit come last, and save on their own as you change them.
@@ -653,7 +661,8 @@ function closeDrawer() {
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
   setBehindDrawer(false);
-  lastFocus?.focus?.();
+  if (lastFocus?.isConnected) lastFocus.focus();
+  else focusPlace(lastPlace);
 }
 
 // The table's column names stick just under its sticky head, whose height changes with

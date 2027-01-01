@@ -6,6 +6,8 @@
 
 // ---------------------------------------------------------------- render
 function render() {
+  const focused = document.activeElement;
+  const place = placeOf(focused);
   renderGmail();
   renderSummary();
   renderSankey();
@@ -15,6 +17,7 @@ function render() {
   renderTable();
   renderCalendar();
   if (openId) refreshDrawer();
+  if (place && !focused.isConnected) focusPlace(place);
 }
 
 function renderMonths() {
