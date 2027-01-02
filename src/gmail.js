@@ -373,9 +373,10 @@ export class Mailbox {
     for (const e of emails) {
       const { data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id: e.messageId, format: 'full' }));
       await sleep(REQUEST_GAP_MS);
-      let limited = false;
-      const result = await classify(emailFrom(msg), { ...this.readingOptions(), onLimited: () => { limited = true; } });
-      if (limited) waitForAi(this.user.store.db, e.messageId); else doneWaiting(this.user.store.db, e.messageId);
+      let later = false;
+      const again = () => { later = true; };
+      const result = await classify(emailFrom(msg), { ...this.readingOptions(), onLimited: again, onUnread: again });
+      if (later) waitForAi(this.user.store.db, e.messageId); else doneWaiting(this.user.store.db, e.messageId);
       // Counted once it's read, like a full re-scan. Few emails, so each one is told.
       const progress = this.appProgress.get(app.id);
       if (progress) { progress.done++; this.onProgress(); }
@@ -451,11 +452,12 @@ export class Mailbox {
       }
       if (msg) {
         const email = emailFrom(msg);
-        let limited = false;
-        const opts = { wait: true, onLimited: () => { limited = true; } };
+        let limited = false, unread = false;
+        const opts = { wait: true, onLimited: () => { limited = true; }, onUnread: () => { unread = true; } };
         const result = store.isBlocked(email.from) ? null : await classify(email, { ...this.readingOptions(), ...opts });
-        // No room left for now, or the key was refused or changed meanwhile.
-        if (limited || off() || this.user.groq() !== groq) return;
+        // No room left for now, or the key was refused or changed meanwhile. One that had its
+        // turn without a usable answer goes even so, or it would hold up the ones behind it.
+        if ((limited && !unread) || off() || this.user.groq() !== groq) return;
         while (this.syncing || this.appProgress.size) {
           if (this.syncing) await this.syncing.catch(() => {});
           else await sleep(500);
@@ -463,7 +465,8 @@ export class Mailbox {
         // Stopped, deleted by you, or read by a re-scan while this one was being read.
         if (off()) return;
         if (!store.db.awaitingAi?.includes(id)) continue;
-        if (!store.db.ignored[id]) {
+        // Still no usable answer: it stays as the rules filed it, or it would be asked about forever.
+        if (!store.db.ignored[id] && !unread) {
           const filed = store.db.applications.some(a => a.events.some(e => e.messageId === id));
           if (filed) {
             await settleReading(store, { id, threadId: msg.threadId, date: email.date }, result, {
@@ -587,7 +590,7 @@ export class Mailbox {
       for (const id of batch) {
         if (this.stopped) throw new Stopped();
         // Never held up by Groq's limits: what it has no room for is read again by catchUp().
-        const opts = { wait: false, onLimited: () => waitForAi(db, id) };
+        const opts = { wait: false, onLimited: () => waitForAi(db, id), onUnread: () => waitForAi(db, id) };
         const { data: msg } = await withRetry(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' }));
         await sleep(REQUEST_GAP_MS);
         const email = emailFrom(msg);

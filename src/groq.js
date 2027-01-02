@@ -214,25 +214,53 @@ export async function pickApplicationWithGroq(client, { from, subject, body }, c
 
 // ---- read the email ---------------------------------------------------------------
 
+// Groq took the request, but the model didn't finish an answer in the form asked for.
+const badAnswer = err => err instanceof SyntaxError
+  || (err.status === 400 && (err.error?.error?.code ?? err.code) === 'json_validate_failed');
+
 // Returns {isJob, stage, company, role, jobId, deadline, summary, confidence, reasoning},
-// or undefined when Groq can't answer now.
-export async function classifyWithGroq(client, { from, subject, date, body }, { wait, onLimited } = {}) {
+// or undefined when Groq can't answer now. An email whose answer comes back empty, cut short
+// or malformed is asked about once more. The second go thinks less, which leaves more of the
+// token limit for the answer. `onUnread` hears about it when that didn't help either, or
+// when there was no room for it (`onLimited` then hears too).
+export async function classifyWithGroq(client, email, { wait, onLimited, onUnread } = {}) {
   if (!client) return undefined;
-  const res = await ask(client, {
+  let failed, asked = false;
+  for (const effort of [REASONING_EFFORT, 'low']) {
+    try {
+      const res = await ask(client, readRequest(email, effort), { wait, onLimited });
+      if (!res && !asked) return undefined;
+      if (!res) break;
+      asked = true;
+      failed = null;
+      const choice = res.choices[0];
+      if (choice.finish_reason === 'stop' && choice.message.content) return readingFrom(JSON.parse(choice.message.content));
+    } catch (err) {
+      if (!badAnswer(err)) throw err;
+      asked = true;
+      failed = err;
+    }
+  }
+  onUnread?.();
+  if (failed) throw failed;
+  return undefined;
+}
+
+function readRequest({ from, subject, date, body }, effort) {
+  return {
     model: MODEL,
     temperature: 0,
-    reasoning_effort: REASONING_EFFORT,
+    reasoning_effort: effort,
     max_completion_tokens: 2048,
     response_format: { type: 'json_schema', json_schema: { name: 'application_email', strict: true, schema: SCHEMA } },
     messages: [
       { role: 'system', content: SYSTEM },
       { role: 'user', content: `From: ${from}\nDate: ${date}\nSubject: ${subject}\n\n${body.slice(0, MAX_BODY_CHARS)}` },
     ],
-  }, { wait, onLimited });
-  if (!res) return undefined;
-  const choice = res.choices[0];
-  if (choice.finish_reason !== 'stop' || !choice.message.content) return undefined;
-  const out = JSON.parse(choice.message.content);
+  };
+}
+
+function readingFrom(out) {
   return {
     isJob: out.is_job_application_email,
     stage: out.stage,

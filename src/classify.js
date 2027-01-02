@@ -96,8 +96,10 @@ export function mergeWithRules(llm, rules, email, { timeZone } = {}) {
 // `self` is your own address: an email you sent (a reply to a recruiter) is never filed.
 // `wait`: whether to wait a little for room in Groq's limits. `onLimited` runs when the rules
 // had to read the email because Groq had no room or was down, so it can be read again later.
+// `onUnread` runs when Groq answered with nothing that could be used, and asking again
+// didn't help or there was no room to.
 // `timeZone` is yours: deadlines in the email are read as times where you are.
-export async function classify(email, { groq = null, self = null, onKeyRejected, userId = null, timeZone, wait, onLimited } = {}) {
+export async function classify(email, { groq = null, self = null, onKeyRejected, userId = null, timeZone, wait, onLimited, onUnread } = {}) {
   // Curly quotes, odd spaces and invisible characters would keep the rules from matching
   // (see plaintext.js); everything below, the AI included, reads the plain version.
   email = { ...email, from: plainText(email.from), subject: plainText(email.subject), body: plainText(email.body) };
@@ -116,7 +118,7 @@ export async function classify(email, { groq = null, self = null, onKeyRejected,
         if (isJob === false) return null;
         gateSaidJob = isJob === true;
       }
-      const llm = await classifyWithGroq(groq, email, { wait, onLimited });
+      const llm = await classifyWithGroq(groq, email, { wait, onLimited, onUnread });
       if (llm) result = mergeWithRules(llm, classifyWithRules(email), email, { timeZone });
     } catch (err) {
       if (err.status === 401 || err.status === 403) onKeyRejected?.();
